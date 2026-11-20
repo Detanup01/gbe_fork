@@ -453,6 +453,8 @@ table_append(deps_link, {
 
 local common_link_win = {
     -- os specific
+    -- RawInput: GetRawInputDeviceList() & co, used by controller type auto-detection
+    "User32"   .. static_postfix,
     "Ws2_32"   .. static_postfix,
     "Iphlpapi" .. static_postfix,
     "Wldap32"  .. static_postfix,
@@ -698,6 +700,9 @@ filter { "configurations:*debug" }
 filter { "system:windows", }
     defines {
         "_CRT_SECURE_NO_WARNINGS",
+        -- required for RegDeleteTreeW() & co when building with MinGW-w64
+        "_WIN32_WINNT=0x0601",
+        "WINVER=0x0601",
     }
 -- Linux defines
 filter { "system:not windows" }
@@ -711,6 +716,11 @@ filter {} -- reset the filter and remove all active keywords
 -- common compiler/linker options: source: https://gcc.gnu.org/onlinedocs/gcc/Cygwin-and-MinGW-Options.html
 ---------
 filter { "system:windows", "action:gmake*", }
+    -- extra system libs MinGW-w64 needs explicitly (MSVC links these implicitly)
+    links {
+        "ole32", "oleaut32", "uuid", "shell32", "advapi32", "user32",
+        "uxtheme", "version", "ssp", "setupapi", "cfgmgr32", "winusb",
+    }
     -- MinGw on Windows common defines
     -- MinGw on Windows doesn't have a definition for '_S_IFDIR' which is microsoft specific: https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/stat-functions
     -- this is used in 'base.cpp' -> if ( buffer.st_mode & _S_IFDIR)

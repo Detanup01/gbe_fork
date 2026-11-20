@@ -775,8 +775,6 @@ if _OPTIONS["build-protobuf"] or _OPTIONS["all-build"] then
         "protobuf_BUILD_SHARED_LIBS=OFF",
         "protobuf_WITH_ZLIB=ON",
         "protobuf_FORCE_FETCH_DEPENDENCIES=ON",
-        -- offline: abseil is shipped inside the package, never fetch it from GitHub
-        'FETCHCONTENT_SOURCE_DIR_ABSL="' .. path.getabsolute(path.join(third_party_common_dir, 'abseil', 'src')) .. '"',
     }
     if os.target() == 'windows' and string.match(_ACTION, 'gmake.*') then
         table.insert(proto_common_defs, 'protobuf_MSVC_STATIC_RUNTIME=ON')

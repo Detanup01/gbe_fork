@@ -1,0 +1,208 @@
+--- a/dll/settings_parser_ufs.cpp	2026-10-30 20:44:00.000000000 +0800
++++ b/dll/settings_parser_ufs.cpp	2026-11-20 11:40:14.781007000 +0800
+@@ -56,9 +56,28 @@
+     return str;
+ }
+ 
++static std::string iden_factory_AppID(CSimpleIniA *ini, class Settings *settings_client, class Settings *settings_server, class Local_Storage *local_storage)
++{
++    return std::to_string(settings_client->get_local_game_id().AppID());
++}
++
+ static std::string iden_factory_EmuSteamInstall(CSimpleIniA *ini, class Settings *settings_client, class Settings *settings_server, class Local_Storage *local_storage)
+ {
+-    auto steam_path = get_env_variable("SteamPath");
++    // explicit override, needed when the real Steam install dir cannot be detected,
++    // e.g. cold client loader mode (the loader rewrites the registry SteamPath to its own dir)
++    const char *ini_steam_install = ini->GetValue("app::cloud_save::general", "steam_install");
++    if (ini_steam_install && ini_steam_install[0]) {
++        std::string path(ini_steam_install);
++        if (path.size() > 1 && PATH_SEPARATOR[0] == path.back()) {
++            path = path.substr(0, path.find_last_not_of(PATH_SEPARATOR) + 1);
++        }
++        return path;
++    }
++
++    auto steam_path = get_env_variable("GseSteamInstall");
++    if (steam_path.empty()) {
++        steam_path = get_env_variable("SteamPath");
++    }
+     if (steam_path.empty()) {
+         steam_path = get_env_variable("InstallPath");
+     }
+@@ -214,6 +233,7 @@
+ > identifiers_factories {
+     { "{::Steam3AccountID::}", iden_factory_Steam3AccountID, },
+     { "{::64BitSteamID::}", iden_factory_64BitSteamID, },
++    { "{::appid::}", iden_factory_AppID, },
+     { "{::gameinstall::}", iden_factory_gameinstall, },
+     { "{::EmuSteamInstall::}", iden_factory_EmuSteamInstall, },
+ 
+--- a/tools/steamclient_loader/win/ColdClientLoader.cpp	2026-10-30 20:44:00.000000000 +0800
++++ b/tools/steamclient_loader/win/ColdClientLoader.cpp	2026-11-20 11:55:55.678341000 +0800
+@@ -52,6 +52,28 @@
+ static std::string ExeRunDir{};
+ static std::string ExeCommandLine{};
+ static std::string AppId{};
++
++// optional override for the Steam install path written into the registry & handed to the game,
++// empty = keep the old behavior (loader's own directory)
++static std::string SteamPathOverride{};
++
++// keep the registry SteamPath / InstallPath as they were before patching.
++// games & DRM (Denuvo etc) use them to locate <Steam>\userdata\<account>\<appid>,
++// pointing them at the loader dir makes already existing files invisible there
++static bool KeepOriginalSteamPath = true;
++
++// hand the real Steam install path to the game process,
++// the emu reads it via the GseSteamInstall env var to place cloud save dirs
++static void expose_steam_install(const wchar_t *path)
++{
++    if (!path || !path[0]) return;
++
++    WCHAR existing[16]{};
++    if (0 == GetEnvironmentVariableW(L"GseSteamInstall", existing, _countof(existing))) {
++        SetEnvironmentVariableW(L"GseSteamInstall", path);
++        logger.write("exposed Steam install path to the game: GseSteamInstall");
++    }
++}
+ static std::string DllsToInjectFolder{};
+ 
+ static bool ForceInjectSteamClient{};
+@@ -237,7 +259,11 @@
+         // Get original values to restore later.
+         DWORD keyType = REG_SZ;
+         orig_steam_mod_dir = (RegQueryValueExW(Registrykey, L"SourceModInstallPath", 0, &keyType, (LPBYTE)OrgSteamModDir_hkcu_2, &Size1_hkcu_2) == ERROR_SUCCESS);
+-        RegQueryValueExW(Registrykey, L"SteamPath", 0, &keyType, (LPBYTE)OrgSteamPath_hkcu_2, &Size2_hkcu_2);
++        if (RegQueryValueExW(Registrykey, L"SteamPath", 0, &keyType, (LPBYTE)OrgSteamPath_hkcu_2, &Size2_hkcu_2) == ERROR_SUCCESS && OrgSteamPath_hkcu_2[0]) {
++            if (SteamPathOverride.empty()) {
++                expose_steam_install(OrgSteamPath_hkcu_2);
++            }
++        }
+         RegQueryValueExW(Registrykey, L"SteamExe", 0, &keyType, (LPBYTE)OrgSteamExe_2, &Size3_hkcu_2);
+         DWORD size_running = sizeof(DWORD);
+         DWORD keyTypeRunning = REG_DWORD;
+@@ -260,9 +286,35 @@
+         const auto appid_dword = std::stoul(AppId);
+         RegSetValueExW(Registrykey, L"RunningAppID", NULL, REG_DWORD, (const BYTE*)&appid_dword, sizeof(DWORD));
+     }
+-    RegSetValueExW(Registrykey, L"SourceModInstallPath", NULL, REG_SZ, (const BYTE*)my_path.c_str(), static_cast<DWORD>((my_path.size() + 1) * sizeof(my_path[0])));
+-    RegSetValueExW(Registrykey, L"SteamPath", NULL, REG_SZ, (const BYTE*)my_path.c_str(), static_cast<DWORD>((my_path.size() + 1) * sizeof(my_path[0])));
+-    RegSetValueExW(Registrykey, L"SteamExe", NULL, REG_SZ, (const BYTE*)my_exe.c_str(), static_cast<DWORD>((my_exe.size() + 1) * sizeof(my_exe[0])));
++    std::wstring steam_path_w = my_path;
++    std::wstring steam_exe_w = my_exe;
++    std::wstring mod_dir_w = my_path;
++    if (!SteamPathOverride.empty()) {
++        steam_path_w = common_helpers::to_wstr(SteamPathOverride);
++        steam_exe_w = steam_path_w + L"\\steam.exe";
++        mod_dir_w = steam_path_w;
++    } else if (KeepOriginalSteamPath && OrgSteamPath_hkcu_2[0]) {
++        steam_path_w = OrgSteamPath_hkcu_2;
++        if (OrgSteamExe_2[0]) {
++            steam_exe_w = OrgSteamExe_2;
++        }
++        if (orig_steam_mod_dir && OrgSteamModDir_hkcu_2[0]) {
++            mod_dir_w = OrgSteamModDir_hkcu_2;
++        } else {
++            mod_dir_w = steam_path_w;
++        }
++    }
++
++    if (steam_path_w != my_path) {
++        // let the game (and the emu) see the same Steam install path as in steam_api64 mode
++        SetEnvironmentVariableW(L"SteamPath", steam_path_w.c_str());
++        expose_steam_install(steam_path_w.c_str());
++        logger.write("keeping the original Steam install path in the registry");
++    }
++
++    RegSetValueExW(Registrykey, L"SourceModInstallPath", NULL, REG_SZ, (const BYTE*)mod_dir_w.c_str(), static_cast<DWORD>((mod_dir_w.size() + 1) * sizeof(mod_dir_w[0])));
++    RegSetValueExW(Registrykey, L"SteamPath", NULL, REG_SZ, (const BYTE*)steam_path_w.c_str(), static_cast<DWORD>((steam_path_w.size() + 1) * sizeof(steam_path_w[0])));
++    RegSetValueExW(Registrykey, L"SteamExe", NULL, REG_SZ, (const BYTE*)steam_exe_w.c_str(), static_cast<DWORD>((steam_exe_w.size() + 1) * sizeof(steam_exe_w[0])));
+     RegCloseKey(Registrykey);
+     return true;
+ }
+@@ -308,7 +360,11 @@
+         orig_steam_hklm = true;
+         // Get original values to restore later.
+         DWORD keyType = REG_SZ;
+-        RegQueryValueExW(Registrykey, L"InstallPath", 0, &keyType, (LPBYTE)OrgInstallPath_hklm, &Size1_hklm);
++        if (RegQueryValueExW(Registrykey, L"InstallPath", 0, &keyType, (LPBYTE)OrgInstallPath_hklm, &Size1_hklm) == ERROR_SUCCESS && OrgInstallPath_hklm[0]) {
++            if (SteamPathOverride.empty()) {
++                expose_steam_install(OrgInstallPath_hklm);
++            }
++        }
+         RegQueryValueExW(Registrykey, L"Universe", 0, &keyType, (LPBYTE)OrgUniverse_hklm, &Size2_hklm);
+         logger.write("Found previous registry entry (HKLM) for Steam");
+     } else if (RegCreateKeyExW(HKEY_LOCAL_MACHINE, hklm_path.c_str(), 0, 0, REG_OPTION_NON_VOLATILE,
+@@ -322,7 +378,13 @@
+     auto my_path = common_helpers::to_wstr(pe_helpers::get_current_exe_path());
+     my_path.pop_back(); // remove last '\\'
+     RegSetValueExW(Registrykey, L"SteamPID", NULL, REG_DWORD, (const BYTE *)&ProcessID, sizeof(DWORD));
+-    RegSetValueExW(Registrykey, L"InstallPath", NULL, REG_SZ, (const BYTE*)my_path.c_str(), static_cast<DWORD>((my_path.size() + 1) * sizeof(my_path[0])));
++    std::wstring install_path_w = my_path;
++    if (!SteamPathOverride.empty()) {
++        install_path_w = common_helpers::to_wstr(SteamPathOverride);
++    } else if (KeepOriginalSteamPath && OrgInstallPath_hklm[0]) {
++        install_path_w = OrgInstallPath_hklm;
++    }
++    RegSetValueExW(Registrykey, L"InstallPath", NULL, REG_SZ, (const BYTE*)install_path_w.c_str(), static_cast<DWORD>((install_path_w.size() + 1) * sizeof(install_path_w[0])));
+     RegSetValueExW(Registrykey, L"Universe", NULL, REG_SZ, (const BYTE *)STEAM_UNIVERSE, (DWORD)sizeof(STEAM_UNIVERSE));
+     RegCloseKey(Registrykey);
+     return true;
+@@ -542,6 +604,8 @@
+     );
+     ExeCommandLine = local_ini.GetValue("SteamClient", "ExeCommandLine", "");
+     AppId = local_ini.GetValue("SteamClient", "AppId", "");
++    SteamPathOverride = local_ini.GetValue("SteamClient", "SteamPath", "");
++    KeepOriginalSteamPath = local_ini.GetBoolValue("SteamClient", "KeepOriginalSteamPath", true);
+     
+     // dlls to inject
+     ForceInjectSteamClient = local_ini.GetBoolValue("Injection", "ForceInjectSteamClient", false);
+--- a/tools/steamclient_loader/win/ColdClientLoader.ini	2026-10-30 20:44:00.000000000 +0800
++++ b/tools/steamclient_loader/win/ColdClientLoader.ini	2026-11-20 11:56:07.264579000 +0800
+@@ -17,6 +17,20 @@
+ #   <exe run directory>/
+ AppId=
+ 
++# the loader normally rewrites these registry values to its own directory:
++#   HKCU\Software\Valve\Steam      : SteamPath, SourceModInstallPath, SteamExe
++#   HKLM\...\Valve\Steam           : InstallPath
++# games and DRM (Denuvo etc) use them to locate <Steam>\userdata\<account>\<appid>,
++# so after the rewrite an existing license/save folder is not found and a new empty one
++# gets created next to the loader instead.
++# 1 = keep the values that were already in the registry (same result as using steam_api64.dll alone)
++# 0 = old behavior, always point them at the loader directory
++KeepOriginalSteamPath=1
++# optional: force a specific Steam install path for these registry values, overrides the above
++#   empty = do not force anything
++#   NOTE: some games load steamclient64.dll from this path, set it only if you know what you are doing
++SteamPath=
++
+ # path to the steamclient dlls, both must be set, absolute paths or relative to the loader directory
+ SteamClientDll=steamclient.dll
+ SteamClient64Dll=steamclient64.dll
+--- a/post_build/steam_settings.EXAMPLE/configs.app.EXAMPLE.ini	2026-10-30 20:44:00.000000000 +0800
++++ b/post_build/steam_settings.EXAMPLE/configs.app.EXAMPLE.ini	2026-11-20 11:40:24.270652000 +0800
+@@ -54,6 +54,12 @@
+ # should the emu create the directories specified in the cloud saves section of the current OS on startup
+ # default=0
+ create_specific_dirs=0
++# optional: the real Steam install folder used by {::EmuSteamInstall::} (and by the default cloud save dir)
++#   empty = auto detect (env SteamPath/InstallPath, then the folder of the dll)
++#   in cold client loader mode the loader rewrites the registry SteamPath to its own folder, so auto detect
++#   ends up next to the dll; set this to your real Steam folder to get the same location as steam_api64 mode
++#   ex: steam_install=C:\Program Files (x86)\Steam
++steam_install=
+ # directories which should be created on startup, this is used for cloud saves
+ # some games refuse to work unless these directories exist
+ # there are reserved identifiers which are replaced at runtime
+@@ -72,6 +78,9 @@
+ # ---
+ # Steam3AccountID=current account ID in Steam3 format
+ # 64BitSteamID=current account ID in Steam64 format
++# appid=current app ID, e.g. 480
++#   (the same value used by [app::cloud_save::general] default dir)
++#   the replacement is case-insensitive, so {::AppID::} works too
+ # gameinstall=[Steam Install]\SteamApps\common\[Game Folder]\
+ # EmuSteamInstall=this is an emu specific variable, the value preference is as follows:
+ #  - from environment variable: SteamPath
