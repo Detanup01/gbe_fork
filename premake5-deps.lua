@@ -526,12 +526,15 @@ for _, dep in pairs(deps_to_extract) do
         return
     end
 
+    if #os.matchdirs(out_folder .. '/*') > 0 or os.isfile(out_folder .. '/CMakeLists.txt') then
+        print("already extracted, skipping: " .. out_folder)
+    else
     -- extract
     print("extracting: '" .. archive_file .. "'")
     local ext = string.lower(string.sub(archive_file, -7)) -- ".tar.gz"
     local ok_cmd = false
     if ext == ".tar.gz" then
-        ok_cmd = os.execute(extractor .. ' -bso0 -bse2 x "' .. archive_file .. '" -so | "' .. extractor .. '" -bso0 -bse2 x -si -ttar -y -aoa -o"' .. deps_dir .. '"')
+        ok_cmd = os.execute('tar -xzf "' .. archive_file .. '" -C "' .. deps_dir .. '"')
     else
         ok_cmd = os.execute(extractor .. ' -bso0 -bse2 x "' .. archive_file .. '" -y -aoa -o"' .. out_folder .. '"')
     end
@@ -551,6 +554,7 @@ for _, dep in pairs(deps_to_extract) do
     --     os.rmdir(inner_folder)
     -- end
 
+    end
 end
 
 
@@ -771,6 +775,8 @@ if _OPTIONS["build-protobuf"] or _OPTIONS["all-build"] then
         "protobuf_BUILD_SHARED_LIBS=OFF",
         "protobuf_WITH_ZLIB=ON",
         "protobuf_FORCE_FETCH_DEPENDENCIES=ON",
+        -- offline: abseil is shipped inside the package, never fetch it from GitHub
+        'FETCHCONTENT_SOURCE_DIR_ABSL="' .. path.getabsolute(path.join(third_party_common_dir, 'abseil', 'src')) .. '"',
     }
     if os.target() == 'windows' and string.match(_ACTION, 'gmake.*') then
         table.insert(proto_common_defs, 'protobuf_MSVC_STATIC_RUNTIME=ON')
@@ -912,6 +918,8 @@ if _OPTIONS["build-sdl"] or _OPTIONS["all-build"] then
         "SDL_DIALOG=OFF",
         "SDL_TRAY=OFF",
         "SDL_UNIX_CONSOLE_BUILD=ON",
+        "SDL_TESTS=OFF",
+        "SDL_INSTALL_TESTS=OFF",
     }
 
     if _OPTIONS["32-build"] then
