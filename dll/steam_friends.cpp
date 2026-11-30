@@ -1539,7 +1539,7 @@ void Steam_Friends::Callback(Common_Message *msg)
                 {
                     //TODO: the user should accept the invite first but we auto accept it because there's no gui yet
                     // Then we will handle it !
-                    overlay->SetLobbyInvite(*find_friend(static_cast<uint64>(msg->source_id())), msg->friend_messages().lobby_id());
+                    overlay->SetLobbyInvite(*f, msg->friend_messages().lobby_id());
                 }
                 else
                 {
@@ -1554,10 +1554,15 @@ void Steam_Friends::Callback(Common_Message *msg)
         if (msg->friend_messages().type() == Friend_Messages::GAME_INVITE) {
             PRINT_DEBUG("Got Game Invite");
             //TODO: I'm pretty sure that the user should accept the invite before this is posted but we do like above
-            if (overlay->Ready() && !settings->hasOverlayAutoAcceptInviteFromFriend(msg->source_id()))
+            Friend *f = find_friend((uint64)msg->source_id());
+            if (!f) {
+                // same as lobby invites: ignore invites from unknown peers
+                PRINT_DEBUG("[X] game invite from unknown peer %llu", (unsigned long long)msg->source_id());
+            }
+            else if (overlay->Ready() && !settings->hasOverlayAutoAcceptInviteFromFriend(msg->source_id()))
             {
                 // Then we will handle it !
-                overlay->SetRichInvite(*find_friend(static_cast<uint64>(msg->source_id())), msg->friend_messages().connect_str().c_str());
+                overlay->SetRichInvite(*f, msg->friend_messages().connect_str().c_str());
             }
             else
             {

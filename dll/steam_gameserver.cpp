@@ -498,10 +498,13 @@ bool Steam_GameServer::SendUserConnectAndAuthenticate( uint32 unIPClient, const 
     PRINT_DEBUG("%u %u", unIPClient, cubAuthBlobSize);
     std::lock_guard<std::recursive_mutex> lock(global_mutex);
 
-    bool res = auth_manager->SendUserConnectAndAuthenticate(unIPClient, pvAuthBlob, cubAuthBlobSize, pSteamIDUser);
+    // pSteamIDUser may be NULL (e.g. the old overload below)
+    CSteamID steam_id{};
+    bool res = auth_manager->SendUserConnectAndAuthenticate(unIPClient, pvAuthBlob, cubAuthBlobSize, &steam_id);
 
     if (res) {
-        add_player(*pSteamIDUser);
+        if (pSteamIDUser) *pSteamIDUser = steam_id;
+        add_player(steam_id);
     }
 
     return res;
