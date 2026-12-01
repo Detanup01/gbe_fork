@@ -19,6 +19,7 @@
 #define NETWORK_INCLUDE
 
 #include "base.h"
+#include "relay_client.h"
 #include <curl/curl.h>
 
 #define DEFAULT_PORT 47584
@@ -94,6 +95,8 @@ struct Connection {
     std::vector<CSteamID> ids{};
     uint32 appid{};
     std::chrono::high_resolution_clock::time_point last_received{};
+    bool from_relay = false; // only known through the relay, don't try LAN TCP
+    bool relay_ok = false; // reachable through the relay client (direct or relayed)
 };
 
 class Networking
@@ -132,6 +135,13 @@ class Networking
 
     Common_Message create_announce(bool request);
 
+    Relay_Client *relay = nullptr;
+    std::string relay_server_addr{};
+    std::chrono::high_resolution_clock::time_point last_relay_resolve{};
+    void resolve_relay_server();
+    void run_relay();
+    std::vector<uint64_t> relay_ids();
+
 
 public:
     Networking(CSteamID id, uint32 appid, uint16 port, std::set<IP_PORT> *custom_broadcasts, bool disable_sockets);
@@ -143,6 +153,8 @@ public:
     
     void addListenId(CSteamID id);
     void setAppID(uint32 appid);
+    // NAT hole punching / relay, server = "host:port"
+    void setRelay(const std::string &server, const std::string &room, const std::string &password);
     void Run();
 
     // send to a specific user, set_dest_id() must be called

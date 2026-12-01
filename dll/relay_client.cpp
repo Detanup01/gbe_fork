@@ -1,0 +1,488 @@
+#include "dll/relay_client.h"
+#include "dll/common_includes.h"
+#include "kcp/ikcp.h"
+
+#include <random>
+
+using relay_proto::Reader;
+using relay_proto::Writer;
+
+constexpr auto REGISTER_INTERVAL = std::chrono::seconds(3);
+constexpr auto REGISTER_TIMEOUT = std::chrono::seconds(10);
+constexpr auto DENIED_RETRY_INTERVAL = std::chrono::seconds(30);
+constexpr auto PEER_TIMEOUT = std::chrono::seconds(20);
+constexpr auto PUNCH_INTERVAL = std::chrono::milliseconds(250);
+constexpr auto PUNCH_BURST_DURATION = std::chrono::seconds(10);
+constexpr auto PUNCH_RETRY_INTERVAL = std::chrono::seconds(30);
+constexpr auto DIRECT_KEEPALIVE_INTERVAL = std::chrono::seconds(4);
+constexpr auto DIRECT_TIMEOUT = std::chrono::seconds(15);
+constexpr auto KCP_KEEPALIVE_INTERVAL = std::chrono::seconds(5);
+// a packet header (5) + source id (8), and when relayed: another header (5) + destination id (8)
+constexpr uint32_t KCP_SEGMENT_MTU = relay_proto::KCP_MTU - 26;
+constexpr uint32_t MAX_FRAME_SIZE = 64 * 1024 * 1024;
+
+static std::string ep_str(const relay_proto::Endpoint &ep)
+{
+    char buf[32];
+    snprintf(buf, sizeof(buf), "%u.%u.%u.%u:%u",
+        (ep.ip >> 24) & 0xFF, (ep.ip >> 16) & 0xFF, (ep.ip >> 8) & 0xFF, ep.ip & 0xFF, ep.port);
+    return buf;
+}
+
+// both sides must derive the same KCP conversation id, a new session (restart) gives a new one
+static uint32_t make_conv(uint32_t session_a, uint32_t session_b)
+{
+    uint32_t lo = session_a < session_b ? session_a : session_b;
+    uint32_t hi = session_a < session_b ? session_b : session_a;
+    uint32_t conv = lo ^ (hi * 0x9E3779B1u);
+    return conv ? conv : 1;
+}
+
+Relay_Client::Relay_Client(const Endpoint &server, const std::string &room, const std::string &password, uint32_t appid, Send_Fn send_fn)
+    : send_fn(std::move(send_fn)), server(server), room(room), password(password), appid(appid)
+{
+    std::random_device rd{};
+    do {
+        session = rd();
+    } while (!session);
+
+    start_time = clock_type::now();
+    const char *force = std::getenv("GBE_RELAY_FORCE_RELAY");
+    force_relay = force && force[0] == '1';
+    PRINT_DEBUG("relay client for %s, room '%s', session %u, force relay %i", ep_str(server).c_str(), room.c_str(), session, (int)force_relay);
+}
+
+Relay_Client::~Relay_Client()
+{
+    for (auto &kv : peers) release_kcp(*kv.second);
+}
+
+uint32_t Relay_Client::now_ms() const
+{
+    return (uint32_t)std::chrono::duration_cast<std::chrono::milliseconds>(clock_type::now() - start_time).count();
+}
+
+void Relay_Client::set_ids(const std::vector<uint64_t> &ids)
+{
+    bool changed = this->ids != ids;
+    this->ids = ids;
+    if (changed && server.valid()) send_register();
+}
+
+void Relay_Client::set_local_endpoint(const Endpoint &ep)
+{
+    local_ep = ep;
+}
+
+void Relay_Client::set_appid(uint32_t appid)
+{
+    if (this->appid == appid) return;
+    this->appid = appid;
+    // a different appid means a different group, start over
+    for (auto &kv : peers) release_kcp(*kv.second);
+    peers.clear();
+    if (server.valid()) send_register();
+}
+
+void Relay_Client::set_server(const Endpoint &ep)
+{
+    server = ep;
+    if (server.valid()) send_register();
+}
+
+Relay_Client::Peer *Relay_Client::find_peer(uint64_t any_id)
+{
+    auto it = peers.find(any_id);
+    if (it != peers.end()) return it->second.get();
+
+    for (auto &kv : peers) {
+        for (auto id : kv.second->entry.ids) {
+            if (id == any_id) return kv.second.get();
+        }
+    }
+
+    return nullptr;
+}
+
+int Relay_Client::kcp_output(const char *buf, int len, IKCPCB *kcp, void *user)
+{
+    Peer *peer = (Peer *)user;
+    Relay_Client *self = peer->owner;
+
+    Writer w(relay_proto::KCP);
+    w.u64(self->ids.empty() ? 0 : self->ids[0]).bytes(buf, (size_t)len);
+    const auto &pkt = w.data();
+
+    if (peer->direct_ok) {
+        self->send_fn(peer->direct_ep, pkt.data(), pkt.size());
+    } else if (self->registered) {
+        Writer r(relay_proto::RELAY);
+        r.u64(peer->entry.primary_id).bytes(pkt.data(), pkt.size());
+        self->send_fn(self->server, r.data().data(), r.data().size());
+    }
+
+    return 0;
+}
+
+void Relay_Client::create_kcp(Peer &peer)
+{
+    release_kcp(peer);
+    peer.kcp = ikcp_create(make_conv(session, peer.entry.session), &peer);
+    ikcp_setoutput(peer.kcp, &Relay_Client::kcp_output);
+    ikcp_nodelay(peer.kcp, 1, 10, 2, 1); // fast mode, like the KCP readme recommends for games
+    ikcp_wndsize(peer.kcp, 256, 256);
+    ikcp_setmtu(peer.kcp, KCP_SEGMENT_MTU);
+    peer.kcp->stream = 1; // emulator messages can be bigger than KCP's message mode allows
+    peer.stream_in.clear();
+    peer.received_data = false;
+
+    // empty frame = hello / keepalive, lets the other side know we're reachable
+    send_kcp_frame(peer, nullptr, 0);
+    peer.last_keepalive_tx = clock_type::now();
+}
+
+void Relay_Client::release_kcp(Peer &peer)
+{
+    if (peer.kcp) {
+        ikcp_release(peer.kcp);
+        peer.kcp = nullptr;
+    }
+}
+
+void Relay_Client::send_kcp_frame(Peer &peer, const char *data, size_t len)
+{
+    if (!peer.kcp) return;
+
+    std::vector<char> frame(sizeof(uint32_t) + len);
+    uint32_t size = (uint32_t)len;
+    memcpy(frame.data(), &size, sizeof(size));
+    if (len) memcpy(frame.data() + sizeof(size), data, len);
+
+    // ikcp_send() refuses anything that needs IKCP_WND_RCV (128) segments or more, even in stream mode
+    const size_t chunk = (size_t)peer.kcp->mss * 64;
+    for (size_t pos = 0; pos < frame.size(); pos += chunk) {
+        size_t n = frame.size() - pos < chunk ? frame.size() - pos : chunk;
+        ikcp_send(peer.kcp, frame.data() + pos, (int)n);
+    }
+    ikcp_flush(peer.kcp);
+}
+
+void Relay_Client::read_kcp(Peer &peer)
+{
+    if (!peer.kcp) return;
+
+    char buf[16 * 1024];
+    int n;
+    while ((n = ikcp_recv(peer.kcp, buf, sizeof(buf))) > 0) {
+        peer.stream_in.insert(peer.stream_in.end(), buf, buf + n);
+    }
+
+    size_t pos = 0;
+    while (peer.stream_in.size() - pos >= sizeof(uint32_t)) {
+        uint32_t size = 0;
+        memcpy(&size, peer.stream_in.data() + pos, sizeof(size));
+        if (size > MAX_FRAME_SIZE) {
+            PRINT_DEBUG("[X] bad frame size %u from peer %llu, resetting", size, (unsigned long long)peer.entry.primary_id);
+            create_kcp(peer);
+            return;
+        }
+        if (peer.stream_in.size() - pos - sizeof(uint32_t) < size) break;
+
+        if (size) {
+            Message msg{};
+            msg.peer_id = peer.entry.primary_id;
+            msg.data.assign(peer.stream_in.data() + pos + sizeof(uint32_t), size);
+            msg.reliable = true;
+            received.push_back(std::move(msg));
+        }
+        pos += sizeof(uint32_t) + size;
+    }
+
+    if (pos) peer.stream_in.erase(peer.stream_in.begin(), peer.stream_in.begin() + pos);
+}
+
+void Relay_Client::send_register()
+{
+    if (!server.valid() || ids.empty()) return;
+
+    Writer w(relay_proto::REGISTER);
+    w.u64(ids[0]).u32(session).u32(appid).endpoint(local_ep);
+    size_t count = ids.size() > relay_proto::MAX_IDS_PER_PEER ? relay_proto::MAX_IDS_PER_PEER : ids.size();
+    w.u8((uint8_t)count);
+    for (size_t i = 0; i < count; ++i) w.u64(ids[i]);
+    w.str(room).str(password);
+
+    send_fn(server, w.data().data(), w.data().size());
+    last_register_tx = clock_type::now();
+}
+
+void Relay_Client::send_punch(Peer &peer, relay_proto::Type type, const Endpoint &to)
+{
+    if (!to.valid() || ids.empty()) return;
+
+    Writer w(type);
+    w.u64(ids[0]).u32(session);
+    send_fn(to, w.data().data(), w.data().size());
+}
+
+void Relay_Client::mark_direct(Peer &peer, const Endpoint &from)
+{
+    if (force_relay) return;
+
+    if (!peer.direct_ok || peer.direct_ep != from) {
+        PRINT_DEBUG("direct connection to peer %llu via %s", (unsigned long long)peer.entry.primary_id, ep_str(from).c_str());
+    }
+
+    peer.direct_ok = true;
+    peer.direct_ep = from;
+    peer.last_direct_rx = clock_type::now();
+}
+
+void Relay_Client::handle_peers(Reader &r)
+{
+    uint8_t count = r.u8();
+    auto now = clock_type::now();
+
+    for (uint8_t i = 0; i < count && r.good(); ++i) {
+        relay_proto::Peer_Entry entry = relay_proto::read_peer(r);
+        if (!r.good()) break;
+        if (!entry.primary_id || (!ids.empty() && entry.primary_id == ids[0])) continue;
+
+        auto &slot = peers[entry.primary_id];
+        bool restart = false;
+        if (!slot) {
+            slot = std::make_unique<Peer>();
+            slot->owner = this;
+            restart = true;
+            PRINT_DEBUG("new peer %llu, public %s, local %s", (unsigned long long)entry.primary_id,
+                ep_str(entry.public_ep).c_str(), ep_str(entry.local_ep).c_str());
+        } else if (slot->entry.session != entry.session) {
+            restart = true;
+            PRINT_DEBUG("peer %llu restarted (new session)", (unsigned long long)entry.primary_id);
+        } else if (slot->entry.public_ep != entry.public_ep) {
+            // NAT mapping changed, punch again
+            slot->direct_ok = false;
+            slot->punch_burst_start = now;
+        }
+
+        Peer &peer = *slot;
+        peer.entry = entry;
+        peer.last_listed = now;
+        if (restart) {
+            peer.direct_ok = false;
+            peer.punch_burst_start = now;
+            create_kcp(peer);
+        }
+    }
+}
+
+void Relay_Client::handle_peer_packet(const char *data, size_t len, const Endpoint &from, bool via_relay, uint64_t relay_src)
+{
+    Reader r(data, len);
+    if (!r.good()) return;
+
+    relay_proto::Type type = r.type();
+    uint64_t src = r.u64();
+    if (!r.good() || !src) return;
+    if (via_relay && src != relay_src) return; // the relay vouches for relay_src only
+
+    Peer *peer = find_peer(src);
+    if (!peer) return; // only talk to peers the relay told us about
+
+    switch (type) {
+    case relay_proto::PUNCH:
+    case relay_proto::PUNCH_ACK: {
+        uint32_t peer_session = r.u32();
+        if (via_relay || !r.good() || peer_session != peer->entry.session) return;
+        mark_direct(*peer, from);
+        if (type == relay_proto::PUNCH) send_punch(*peer, relay_proto::PUNCH_ACK, from);
+        break;
+    }
+
+    case relay_proto::KCP:
+        if (!peer->kcp) return;
+        if (!via_relay) mark_direct(*peer, from);
+        if (ikcp_input(peer->kcp, r.rest(), (long)r.rest_size()) == 0) {
+            peer->received_data = true;
+            read_kcp(*peer);
+        }
+        break;
+
+    case relay_proto::UNRELIABLE: {
+        if (!via_relay) mark_direct(*peer, from);
+        peer->received_data = true;
+        Message msg{};
+        msg.peer_id = peer->entry.primary_id;
+        msg.data.assign(r.rest(), r.rest_size());
+        msg.reliable = false;
+        received.push_back(std::move(msg));
+        break;
+    }
+
+    default:
+        break;
+    }
+}
+
+bool Relay_Client::handle_packet(const char *data, size_t len, const Endpoint &from)
+{
+    if (!relay_proto::is_relay_packet(data, len)) return false;
+
+    Reader r(data, len);
+    if (!r.good()) return true;
+
+    bool from_server = from == server;
+    switch (r.type()) {
+    case relay_proto::REGISTER_OK:
+        if (!from_server) break;
+        public_ep = r.endpoint();
+        if (!registered) PRINT_DEBUG("registered at relay, public address %s", ep_str(public_ep).c_str());
+        registered = true;
+        denied_logged = false;
+        last_register_ok = clock_type::now();
+        break;
+
+    case relay_proto::REGISTER_DENIED:
+        if (!from_server) break;
+        if (!denied_logged) {
+            PRINT_DEBUG("[X] relay denied registration: %s", r.str().c_str());
+            denied_logged = true;
+        }
+        registered = false;
+        break;
+
+    case relay_proto::PEERS:
+        if (from_server) handle_peers(r);
+        break;
+
+    case relay_proto::RELAY: {
+        if (!from_server) break;
+        uint64_t src = r.u64();
+        if (r.good()) handle_peer_packet(r.rest(), r.rest_size(), from, true, src);
+        break;
+    }
+
+    default:
+        handle_peer_packet(data, len, from, false, 0);
+        break;
+    }
+
+    return true;
+}
+
+void Relay_Client::update_peer(Peer &peer, clock_type::time_point now)
+{
+    if (peer.direct_ok && now - peer.last_direct_rx > DIRECT_TIMEOUT) {
+        PRINT_DEBUG("direct connection to peer %llu lost, using relay", (unsigned long long)peer.entry.primary_id);
+        peer.direct_ok = false;
+        peer.punch_burst_start = now;
+    }
+
+    if (peer.direct_ok) {
+        if (now - peer.last_punch_tx > DIRECT_KEEPALIVE_INTERVAL) {
+            send_punch(peer, relay_proto::PUNCH, peer.direct_ep);
+            peer.last_punch_tx = now;
+        }
+    } else if (!force_relay) {
+        if (now - peer.punch_burst_start > PUNCH_RETRY_INTERVAL) peer.punch_burst_start = now;
+        if (now - peer.punch_burst_start < PUNCH_BURST_DURATION && now - peer.last_punch_tx > PUNCH_INTERVAL) {
+            send_punch(peer, relay_proto::PUNCH, peer.entry.public_ep);
+            if (peer.entry.local_ep.valid() && peer.entry.local_ep != peer.entry.public_ep) {
+                send_punch(peer, relay_proto::PUNCH, peer.entry.local_ep);
+            }
+            peer.last_punch_tx = now;
+        }
+    }
+
+    if (peer.kcp) {
+        if (now - peer.last_keepalive_tx > KCP_KEEPALIVE_INTERVAL) {
+            send_kcp_frame(peer, nullptr, 0);
+            peer.last_keepalive_tx = now;
+        }
+        ikcp_update(peer.kcp, now_ms());
+        read_kcp(peer);
+    }
+}
+
+void Relay_Client::update()
+{
+    auto now = clock_type::now();
+
+    if (registered && now - last_register_ok > REGISTER_TIMEOUT) {
+        PRINT_DEBUG("[X] lost connection to relay");
+        registered = false;
+    }
+
+    auto register_interval = denied_logged ? std::chrono::duration_cast<clock_type::duration>(DENIED_RETRY_INTERVAL)
+                                           : std::chrono::duration_cast<clock_type::duration>(REGISTER_INTERVAL);
+    if (now - last_register_tx > register_interval) send_register();
+
+    for (auto it = peers.begin(); it != peers.end();) {
+        Peer &peer = *it->second;
+        if (now - peer.last_listed > PEER_TIMEOUT && !peer.direct_ok) {
+            PRINT_DEBUG("peer %llu gone", (unsigned long long)peer.entry.primary_id);
+            release_kcp(peer);
+            it = peers.erase(it);
+            continue;
+        }
+
+        update_peer(peer, now);
+        ++it;
+    }
+}
+
+bool Relay_Client::can_send(uint64_t dest_id)
+{
+    Peer *peer = find_peer(dest_id);
+    return peer && peer->kcp && (peer->direct_ok || registered);
+}
+
+bool Relay_Client::send(uint64_t dest_id, const char *data, size_t len, bool reliable)
+{
+    Peer *peer = find_peer(dest_id);
+    if (!peer || !peer->kcp || ids.empty()) return false;
+    if (!peer->direct_ok && !registered) return false;
+
+    if (!reliable && len <= relay_proto::MAX_UNRELIABLE_PAYLOAD) {
+        Writer w(relay_proto::UNRELIABLE);
+        w.u64(ids[0]).bytes(data, len);
+        if (peer->direct_ok) {
+            send_fn(peer->direct_ep, w.data().data(), w.data().size());
+        } else {
+            Writer r(relay_proto::RELAY);
+            r.u64(peer->entry.primary_id).bytes(w.data().data(), w.data().size());
+            send_fn(server, r.data().data(), r.data().size());
+        }
+        return true;
+    }
+
+    send_kcp_frame(*peer, data, len);
+    return true;
+}
+
+std::vector<Relay_Client::Peer_Info> Relay_Client::get_peers() const
+{
+    std::vector<Peer_Info> out{};
+    out.reserve(peers.size());
+    for (auto &kv : peers) {
+        const Peer &peer = *kv.second;
+        Peer_Info info{};
+        info.primary_id = peer.entry.primary_id;
+        info.ids = peer.entry.ids;
+        if (std::find(info.ids.begin(), info.ids.end(), info.primary_id) == info.ids.end()) {
+            info.ids.insert(info.ids.begin(), info.primary_id);
+        }
+        info.public_ep = peer.entry.public_ep;
+        info.received_data = peer.received_data;
+        info.direct = peer.direct_ok;
+        out.push_back(std::move(info));
+    }
+    return out;
+}
+
+std::vector<Relay_Client::Message> Relay_Client::take_messages()
+{
+    std::vector<Message> out{};
+    out.swap(received);
+    return out;
+}

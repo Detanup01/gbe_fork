@@ -663,6 +663,7 @@ bool Networking::handle_announce(Common_Message *msg, IP_PORT ip_port)
     conn->tcp_ip_port = ip_port;
     conn->tcp_ip_port.port = htons(msg->announce().tcp_port());
     conn->appid = msg->announce().appid();
+    conn->from_relay = false; // reachable on the LAN, use TCP as usual
 
     for (int i = 0; i < msg->announce().ids_size(); ++i) {
         add_id_connection(conn, (uint64) msg->announce().ids(i));
@@ -768,6 +769,12 @@ Networking::Networking(CSteamID id, uint32 appid, uint16 port, std::set<IP_PORT>
         int broadcast = 1;
         setsockopt(sock, SOL_SOCKET, SO_BROADCAST, (char *)&broadcast, sizeof(broadcast));
         //socket_reuseaddr(sock);
+#if defined(STEAM_WIN32)
+        // ICMP "port unreachable" (e.g. hole punch attempts) would otherwise make recvfrom() fail with WSAECONNRESET
+        BOOL report_reset = FALSE;
+        DWORD bytes_returned = 0;
+        WSAIoctl(sock, _WSAIOW(IOC_VENDOR, 12) /* SIO_UDP_CONNRESET */, &report_reset, sizeof(report_reset), nullptr, 0, &bytes_returned, nullptr, nullptr);
+#endif
 
         buffers_set(sock);
         for (unsigned i = 0; i < 1000; ++i) {
@@ -852,10 +859,134 @@ Networking::~Networking()
         kill_tcp_socket(c);
     }
 
+    delete relay;
+    relay = nullptr;
+
     kill_socket(udp_socket);
     kill_socket(tcp_socket);
 
     curl_global_cleanup();
+}
+
+// the local address the OS would use to reach `ip_host` (host byte order), 0 on failure
+static uint32 get_local_ip_towards(uint32 ip_host)
+{
+    sock_t sock = static_cast<sock_t>(socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP));
+    if (!is_socket_valid(sock)) return 0;
+
+    uint32 result = 0;
+    sockaddr_in remote{};
+    remote.sin_family = AF_INET;
+    remote.sin_addr.s_addr = htonl(ip_host);
+    remote.sin_port = htons(9);
+    // connecting a UDP socket sends nothing, it only selects the route
+    if (connect(sock, (sockaddr *)&remote, sizeof(remote)) == 0) {
+        sockaddr_in local{};
+        socklen_t len = sizeof(local);
+        if (getsockname(sock, (sockaddr *)&local, &len) == 0) {
+            result = ntohl(local.sin_addr.s_addr);
+        }
+    }
+
+    kill_socket(sock);
+    return result;
+}
+
+std::vector<uint64_t> Networking::relay_ids()
+{
+    std::vector<uint64_t> out{};
+    for (auto &id : ids) out.push_back(id.ConvertToUint64());
+    return out;
+}
+
+void Networking::resolve_relay_server()
+{
+    last_relay_resolve = std::chrono::high_resolution_clock::now();
+    if (!relay) return;
+
+    auto addrs = resolve_ip(relay_server_addr);
+    if (addrs.empty()) {
+        PRINT_DEBUG("[X] could not resolve relay server '%s'", relay_server_addr.c_str());
+        return;
+    }
+
+    IP_PORT addr = *addrs.begin();
+    if (!addr.port) addr.port = relay_proto::DEFAULT_RELAY_PORT;
+
+    relay_allow_ip(addr.ip);
+    relay_proto::Endpoint local{};
+    local.ip = get_local_ip_towards(addr.ip);
+    local.port = udp_port;
+    relay->set_local_endpoint(local);
+
+    relay_proto::Endpoint server{};
+    server.ip = addr.ip;
+    server.port = addr.port;
+    PRINT_DEBUG("relay server '%s' resolved", relay_server_addr.c_str());
+    relay->set_server(server);
+}
+
+void Networking::setRelay(const std::string &server, const std::string &room, const std::string &password)
+{
+    if (!enabled || server.empty() || relay) return;
+
+    relay_server_addr = server;
+    relay_proto::Endpoint unresolved{};
+    relay = new Relay_Client(unresolved, room, password, appid,
+        [this](const relay_proto::Endpoint &to, const char *data, size_t len) {
+            // the LAN-only hooks would otherwise silently drop packets to the relay and to peers
+            relay_allow_ip(to.ip);
+            IP_PORT ip_port{};
+            ip_port.ip = htonl(to.ip);
+            ip_port.port = htons(to.port);
+            send_packet_to(udp_socket, ip_port, const_cast<char *>(data), static_cast<unsigned long>(len));
+        });
+    relay->set_ids(relay_ids());
+    resolve_relay_server();
+}
+
+void Networking::run_relay()
+{
+    if (!relay) return;
+
+    if (!relay->get_server().valid() && check_timedout(last_relay_resolve, 30.0)) {
+        resolve_relay_server();
+    }
+
+    relay->set_ids(relay_ids());
+    relay->update();
+
+    auto now = std::chrono::high_resolution_clock::now();
+    for (auto &peer : relay->get_peers()) {
+        Connection *conn = find_connection((uint64)peer.primary_id, this->appid);
+        if (!conn) {
+            conn = new_connection((uint64)peer.primary_id, this->appid);
+            if (!conn) continue;
+            conn->from_relay = true;
+            conn->tcp_ip_port.ip = htonl(peer.public_ep.ip);
+            conn->tcp_ip_port.port = htons(peer.public_ep.port);
+            PRINT_DEBUG("relay peer %llu added", (unsigned long long)peer.primary_id);
+        }
+
+        for (auto id : peer.ids) add_id_connection(conn, (uint64)id);
+        conn->relay_ok = peer.received_data;
+        // the relay client drops peers that are gone, until then they are alive
+        if (peer.received_data) conn->last_received = now;
+    }
+
+    for (auto &m : relay->take_messages()) {
+        Common_Message msg{};
+        if (!msg.ParseFromString(m.data) || !msg.source_id()) continue;
+
+        Connection *conn = find_connection((uint64)m.peer_id, this->appid);
+        if (conn) {
+            conn->last_received = now;
+            msg.set_source_ip(ntohl(conn->tcp_ip_port.ip));
+            msg.set_source_port(ntohs(conn->tcp_ip_port.port));
+        }
+
+        do_callbacks_message(&msg);
+    }
 }
 
 Common_Message Networking::create_announce(bool request)
@@ -947,6 +1078,13 @@ void Networking::Run()
     while((len = receive_packet(udp_socket, &ip_port, data, sizeof(data))) >= 0) {
         PRINT_DEBUG("recv UDP %i %hhu.%hhu.%hhu.%hhu:%hu", len,
             ((unsigned char *)&ip_port.ip)[0], ((unsigned char *)&ip_port.ip)[1], ((unsigned char *)&ip_port.ip)[2], ((unsigned char *)&ip_port.ip)[3], htons(ip_port.port));
+        if (relay) {
+            relay_proto::Endpoint from{};
+            from.ip = ntohl(ip_port.ip);
+            from.port = ntohs(ip_port.port);
+            if (relay->handle_packet(data, static_cast<size_t>(len), from)) continue;
+        }
+
         Common_Message msg;
         if (msg.ParseFromArray(data, len)) {
             if (msg.source_id()) {
@@ -962,6 +1100,8 @@ void Networking::Run()
             }
         }
     }
+
+    run_relay();
 
     // PRINT_DEBUG("RECV LOCAL %zu", local_send.size());
     std::vector<Common_Message> local_send_copy = local_send;
@@ -1045,7 +1185,7 @@ void Networking::Run()
 
     // PRINT_DEBUG("CONNECTIONS %zu", connections.size());
     for (auto &conn: connections) {
-        if (!is_tcp_socket_valid(conn.tcp_socket_outgoing)) {
+        if (!conn.from_relay && !is_tcp_socket_valid(conn.tcp_socket_outgoing)) {
             sock = static_cast<sock_t>(socket(AF_INET, SOCK_STREAM, IPPROTO_TCP));
             if (is_socket_valid(sock) && set_socket_nonblocking(sock)) {
                 PRINT_DEBUG("NEW SOCKET %u %u", sock, conn.tcp_socket_outgoing.sock);
@@ -1063,7 +1203,7 @@ void Networking::Run()
         recv_tcp(conn.tcp_socket_outgoing);
         recv_tcp(conn.tcp_socket_incoming);
 
-        if (conn.tcp_socket_incoming.received_data || conn.tcp_socket_outgoing.received_data) {
+        if (conn.tcp_socket_incoming.received_data || conn.tcp_socket_outgoing.received_data || conn.relay_ok) {
             if (!conn.connected) {
                 //reconnect the connection if it has the right appid
                 if (conn.appid == this->appid || conn.appid == LOBBY_CONNECT_APPID) {
@@ -1129,7 +1269,7 @@ void Networking::Run()
     }
 
     for (auto &conn: connections) {
-        if (!(conn.tcp_socket_incoming.received_data || conn.tcp_socket_outgoing.received_data)) {
+        if (!(conn.tcp_socket_incoming.received_data || conn.tcp_socket_outgoing.received_data || conn.relay_ok)) {
             if (conn.connected) for (auto &steam_id : conn.ids) run_callback_user(steam_id, false, conn.appid);
             conn.connected = false;
         }
@@ -1155,6 +1295,7 @@ void Networking::addListenId(CSteamID id)
 void Networking::setAppID(uint32 appid)
 {
     this->appid = appid;
+    if (relay) relay->set_appid(appid);
 }
 
 bool Networking::sendToIPPort(Common_Message *msg, uint32 ip, uint16 port, bool reliable)
@@ -1218,7 +1359,12 @@ bool Networking::sendTo(Common_Message *msg, bool reliable, Connection *conn)
     }
 
     if (!ret && conn) {
-        if (reliable || !conn->udp_pinged) {
+        bool tcp_ok = conn->tcp_socket_incoming.received_data || conn->tcp_socket_outgoing.received_data;
+        uint64 relay_dest = conn->ids.empty() ? 0 : conn->ids[0].ConvertToUint64();
+        if (!tcp_ok && relay && relay_dest && relay->can_send(relay_dest)) {
+            std::string buffer = msg->SerializeAsString();
+            ret = relay->send(relay_dest, buffer.data(), buffer.size(), reliable);
+        } else if (reliable || !conn->udp_pinged) {
             if (conn->tcp_socket_incoming.received_data) {
                 send_buffer_tcp(conn->tcp_socket_incoming, msg);
                 ret = true;

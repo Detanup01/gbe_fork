@@ -1866,6 +1866,16 @@ static void parse_simple_features(class Settings *settings_client, class Setting
     settings_client->disable_networking = ini.GetBoolValue("main::connectivity", "disable_networking", settings_client->disable_networking);
     settings_server->disable_networking = ini.GetBoolValue("main::connectivity", "disable_networking", settings_server->disable_networking);
 
+    {
+        auto trimmed = [](const char *val) { return common_helpers::string_strip(val ? val : ""); };
+        settings_client->relay_server = settings_server->relay_server = trimmed(ini.GetValue("main::connectivity", "relay_server", ""));
+        settings_client->relay_room = settings_server->relay_room = trimmed(ini.GetValue("main::connectivity", "relay_room", ""));
+        settings_client->relay_password = settings_server->relay_password = trimmed(ini.GetValue("main::connectivity", "relay_password", ""));
+        if (settings_client->relay_server.size()) {
+            PRINT_DEBUG("relay server '%s', room '%s'", settings_client->relay_server.c_str(), settings_client->relay_room.c_str());
+        }
+    }
+
     settings_client->disable_sharing_stats_with_gameserver = ini.GetBoolValue("main::connectivity", "disable_sharing_stats_with_gameserver", settings_client->disable_sharing_stats_with_gameserver);
     settings_server->disable_sharing_stats_with_gameserver = ini.GetBoolValue("main::connectivity", "disable_sharing_stats_with_gameserver", settings_server->disable_sharing_stats_with_gameserver);
     

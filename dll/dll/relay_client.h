@@ -1,0 +1,117 @@
+// Client side of the GBE relay (NAT hole punching with relay fallback).
+// Owned and driven by Networking: it feeds received relay packets in, calls update() every Run(),
+// and sends emulator messages to peers through send(). All packets go out through the
+// emulator's UDP socket via the Send_Fn callback, so the relay sees the same NAT mapping
+// that is used for hole punching.
+
+#ifndef RELAY_CLIENT_INCLUDE
+#define RELAY_CLIENT_INCLUDE
+
+#include "relay_protocol.h"
+
+#include <chrono>
+#include <functional>
+#include <map>
+#include <memory>
+#include <string>
+#include <vector>
+
+struct IKCPCB;
+
+class Relay_Client
+{
+public:
+    using Endpoint = relay_proto::Endpoint;
+    using Send_Fn = std::function<void(const Endpoint &to, const char *data, size_t len)>;
+
+    struct Message {
+        uint64_t peer_id = 0; // primary id of the peer instance
+        std::string data{}; // serialized Common_Message
+        bool reliable = false;
+    };
+
+    struct Peer_Info {
+        uint64_t primary_id = 0;
+        std::vector<uint64_t> ids{};
+        Endpoint public_ep{};
+        bool received_data = false; // got something from this peer, it is reachable
+        bool direct = false; // hole punch succeeded
+    };
+
+private:
+    using clock_type = std::chrono::steady_clock;
+
+    struct Peer {
+        Relay_Client *owner = nullptr;
+        relay_proto::Peer_Entry entry{};
+        IKCPCB *kcp = nullptr;
+        std::vector<char> stream_in{};
+        bool received_data = false;
+
+        bool direct_ok = false;
+        Endpoint direct_ep{};
+        clock_type::time_point last_listed{};
+        clock_type::time_point last_direct_rx{};
+        clock_type::time_point punch_burst_start{};
+        clock_type::time_point last_punch_tx{};
+        clock_type::time_point last_keepalive_tx{};
+    };
+
+    Send_Fn send_fn;
+    Endpoint server{};
+    std::string room{};
+    std::string password{};
+    uint32_t appid = 0;
+    uint32_t session = 0;
+    std::vector<uint64_t> ids{};
+    Endpoint local_ep{};
+
+    bool registered = false;
+    bool denied_logged = false;
+    bool force_relay = false; // env GBE_RELAY_FORCE_RELAY=1, no hole punching (diagnostics)
+    Endpoint public_ep{};
+    clock_type::time_point start_time{};
+    clock_type::time_point last_register_tx{};
+    clock_type::time_point last_register_ok{};
+
+    std::map<uint64_t, std::unique_ptr<Peer>> peers{};
+    std::vector<Message> received{};
+
+    uint32_t now_ms() const;
+    Peer *find_peer(uint64_t any_id);
+    void create_kcp(Peer &peer);
+    void release_kcp(Peer &peer);
+    void handle_peers(relay_proto::Reader &r);
+    void handle_peer_packet(const char *data, size_t len, const Endpoint &from, bool via_relay, uint64_t relay_src);
+    void mark_direct(Peer &peer, const Endpoint &from);
+    void send_register();
+    void send_punch(Peer &peer, relay_proto::Type type, const Endpoint &to);
+    void update_peer(Peer &peer, clock_type::time_point now);
+    void read_kcp(Peer &peer);
+    void send_kcp_frame(Peer &peer, const char *data, size_t len);
+
+    static int kcp_output(const char *buf, int len, IKCPCB *kcp, void *user);
+
+public:
+    Relay_Client(const Endpoint &server, const std::string &room, const std::string &password, uint32_t appid, Send_Fn send_fn);
+    ~Relay_Client();
+
+    void set_ids(const std::vector<uint64_t> &ids);
+    void set_local_endpoint(const Endpoint &ep);
+    void set_appid(uint32_t appid);
+    void set_server(const Endpoint &ep);
+    const Endpoint &get_server() const { return server; }
+
+    // returns true when the packet belonged to the relay protocol (and was consumed)
+    bool handle_packet(const char *data, size_t len, const Endpoint &from);
+    void update();
+
+    // dest_id may be any steam id of the peer instance
+    bool send(uint64_t dest_id, const char *data, size_t len, bool reliable);
+    bool can_send(uint64_t dest_id);
+
+    std::vector<Peer_Info> get_peers() const;
+    std::vector<Message> take_messages();
+};
+
+#endif // RELAY_CLIENT_INCLUDE
