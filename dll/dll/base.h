@@ -57,6 +57,10 @@ unsigned int file_size_(const std::string &full_path);
 
 void set_whitelist_ips(uint32_t *from, uint32_t *to, unsigned num_ips);
 
+// relay server / relay peers that the LAN-only hooks must allow, ip in host byte order
+void relay_allow_ip(uint32_t ip_host_order);
+bool is_relay_allowed_ip(uint32_t ip_host_order);
+
 inline int get_old_interface_ver(const char *interface_name)
 {
     size_t len = strlen(interface_name);

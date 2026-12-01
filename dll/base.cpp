@@ -337,6 +337,24 @@ unsigned int file_size_(const std::string &full_path)
 }
 
 
+// public addresses of the relay server and of peers found through it,
+// the LAN-only network hooks must let these through
+static std::mutex relay_allowed_ips_mtx{};
+static std::set<uint32_t> relay_allowed_ips{};
+
+void relay_allow_ip(uint32_t ip_host_order)
+{
+    std::lock_guard lock(relay_allowed_ips_mtx);
+    relay_allowed_ips.insert(ip_host_order);
+}
+
+bool is_relay_allowed_ip(uint32_t ip_host_order)
+{
+    std::lock_guard lock(relay_allowed_ips_mtx);
+    return relay_allowed_ips.count(ip_host_order) > 0;
+}
+
+
 #ifdef EMU_EXPERIMENTAL_BUILD
 
 static std::vector<void*> loaded_libs{};
@@ -435,6 +453,7 @@ static bool is_lan_ipv4(unsigned char *ip)
 {
     PRINT_DEBUG("CHECK LAN IP %hhu.%hhu.%hhu.%hhu", ip[0], ip[1], ip[2], ip[3]);
     if (is_whitelist_ip(ip)) return true;
+    if (is_relay_allowed_ip(((uint32_t)ip[0] << 24) | ((uint32_t)ip[1] << 16) | ((uint32_t)ip[2] << 8) | (uint32_t)ip[3])) return true;
     if (ip[0] == 127) return true;
     if (ip[0] == 10) return true;
     if (ip[0] == 192 && ip[1] == 168) return true;

@@ -19,7 +19,9 @@
 #define NETWORK_INCLUDE
 
 #include "base.h"
+#include "relay_client.h"
 #include <curl/curl.h>
+#include <future>
 
 #define DEFAULT_PORT 47584
 #define NUM_QUERY_PORTS 10
@@ -94,10 +96,26 @@ struct Connection {
     std::vector<CSteamID> ids{};
     uint32 appid{};
     std::chrono::high_resolution_clock::time_point last_received{};
+    bool from_relay = false; // only known through the relay, don't try LAN TCP
+    bool relay_ok = false; // reachable through the relay client (direct or relayed)
+    // transport used for reliable messages, kept per peer so messages can't overtake each other
+    uint8 transport = 0; // Networking::TRANSPORT_*
+};
+
+// how we're connected to a user, for display (overlay)
+enum class Connection_Type : uint8 {
+    None, // not connected (yet)
+    Lan, // TCP, found on the LAN (or custom broadcasts)
+    Direct, // relay assisted, NAT hole punched direct UDP
+    Relay, // through the relay server
 };
 
 class Networking
 {
+    static constexpr uint8 TRANSPORT_NONE = 0;
+    static constexpr uint8 TRANSPORT_TCP = 1;
+    static constexpr uint8 TRANSPORT_RELAY = 2;
+
     bool enabled = false;
     bool query_alive{};
     std::chrono::high_resolution_clock::time_point last_run{};
@@ -132,6 +150,16 @@ class Networking
 
     Common_Message create_announce(bool request);
 
+    Relay_Client *relay = nullptr;
+    std::string relay_server_addr{};
+    std::chrono::high_resolution_clock::time_point last_relay_resolve{};
+    // DNS runs in the background, Run() holds global_mutex and must not block on it
+    std::future<std::set<IP_PORT>> relay_resolve{};
+    void start_relay_resolve();
+    void apply_relay_resolve(const std::set<IP_PORT> &addrs);
+    void run_relay();
+    std::vector<uint64_t> relay_ids();
+
 
 public:
     Networking(CSteamID id, uint32 appid, uint16 port, std::set<IP_PORT> *custom_broadcasts, bool disable_sockets);
@@ -143,6 +171,8 @@ public:
     
     void addListenId(CSteamID id);
     void setAppID(uint32 appid);
+    // NAT hole punching / relay, server = "host:port"
+    void setRelay(const std::string &server, const std::string &room, const std::string &password);
     void Run();
 
     // send to a specific user, set_dest_id() must be called
@@ -166,6 +196,9 @@ public:
 
     uint32 getIP(CSteamID id);
     uint16 getPort(CSteamID id);
+    Connection_Type getConnectionType(CSteamID id);
+    // empty when no relay is configured
+    std::string getRelayStatus(bool &ok);
     uint32 getOwnIP();
 
     void startQuery(IP_PORT ip_port);
