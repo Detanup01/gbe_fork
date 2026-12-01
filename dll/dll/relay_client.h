@@ -34,7 +34,8 @@ public:
         uint64_t primary_id = 0;
         std::vector<uint64_t> ids{};
         Endpoint public_ep{};
-        bool received_data = false; // got something from this peer, it is reachable
+        bool alive = false; // got valid traffic from this peer recently
+        std::chrono::steady_clock::duration since_rx{}; // time since that traffic
         bool direct = false; // hole punch succeeded
     };
 
@@ -47,6 +48,7 @@ private:
         IKCPCB *kcp = nullptr;
         std::vector<char> stream_in{};
         bool received_data = false;
+        clock_type::time_point last_rx{}; // last valid packet from this peer, direct or relayed
 
         bool direct_ok = false;
         Endpoint direct_ep{};
@@ -85,10 +87,12 @@ private:
     void handle_peer_packet(const char *data, size_t len, const Endpoint &from, bool via_relay, uint64_t relay_src);
     void mark_direct(Peer &peer, const Endpoint &from);
     void send_register();
+    // new session id: every peer sees a restart and both sides recreate their KCP state
+    void reset_session(const char *reason);
     void send_punch(Peer &peer, relay_proto::Type type, const Endpoint &to);
     void update_peer(Peer &peer, clock_type::time_point now);
     void read_kcp(Peer &peer);
-    void send_kcp_frame(Peer &peer, const char *data, size_t len);
+    bool send_kcp_frame(Peer &peer, const char *data, size_t len);
 
     static int kcp_output(const char *buf, int len, IKCPCB *kcp, void *user);
 
@@ -101,6 +105,8 @@ public:
     void set_appid(uint32_t appid);
     void set_server(const Endpoint &ep);
     const Endpoint &get_server() const { return server; }
+    // zero while registered at the relay
+    clock_type::duration registration_lost_for() const;
 
     // returns true when the packet belonged to the relay protocol (and was consumed)
     bool handle_packet(const char *data, size_t len, const Endpoint &from);

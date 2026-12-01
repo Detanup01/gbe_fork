@@ -17,9 +17,14 @@ constexpr auto PUNCH_RETRY_INTERVAL = std::chrono::seconds(30);
 constexpr auto DIRECT_KEEPALIVE_INTERVAL = std::chrono::seconds(4);
 constexpr auto DIRECT_TIMEOUT = std::chrono::seconds(15);
 constexpr auto KCP_KEEPALIVE_INTERVAL = std::chrono::seconds(5);
+// 3 missed KCP keepalives
+constexpr auto PEER_ALIVE_TIMEOUT = std::chrono::seconds(15);
 // a packet header (5) + source id (8), and when relayed: another header (5) + destination id (8)
 constexpr uint32_t KCP_SEGMENT_MTU = relay_proto::KCP_MTU - 26;
-constexpr uint32_t MAX_FRAME_SIZE = 64 * 1024 * 1024;
+// Steam P2P messages are at most ~1 MB, this leaves plenty of room
+constexpr uint32_t MAX_FRAME_SIZE = 16 * 1024 * 1024;
+// reliable data waiting for an ack per peer (~5 MB), further reliable sends fail like a full Steam send buffer
+constexpr uint32_t MAX_WAITSND_SEGMENTS = 4096;
 
 static std::string ep_str(const relay_proto::Endpoint &ep)
 {
@@ -90,6 +95,31 @@ void Relay_Client::set_server(const Endpoint &ep)
     if (server.valid()) send_register();
 }
 
+Relay_Client::clock_type::duration Relay_Client::registration_lost_for() const
+{
+    if (registered) return clock_type::duration::zero();
+    auto since = last_register_ok == clock_type::time_point{} ? start_time : last_register_ok;
+    return clock_type::now() - since;
+}
+
+void Relay_Client::reset_session(const char *reason)
+{
+    std::random_device rd{};
+    uint32_t old = session;
+    do {
+        session = rd();
+    } while (!session || session == old);
+    PRINT_DEBUG("[X] resetting relay session (%s), new session %u", reason, session);
+
+    // the relay pushes our new session to the others, they restart their side when they see it
+    for (auto &kv : peers) {
+        kv.second->direct_ok = false;
+        kv.second->punch_burst_start = clock_type::now();
+        create_kcp(*kv.second);
+    }
+    send_register();
+}
+
 Relay_Client::Peer *Relay_Client::find_peer(uint64_t any_id)
 {
     auto it = peers.find(any_id);
@@ -127,14 +157,22 @@ int Relay_Client::kcp_output(const char *buf, int len, IKCPCB *kcp, void *user)
 void Relay_Client::create_kcp(Peer &peer)
 {
     release_kcp(peer);
+    peer.stream_in.clear();
+    peer.received_data = false;
     peer.kcp = ikcp_create(make_conv(session, peer.entry.session), &peer);
+    if (!peer.kcp) {
+        PRINT_DEBUG("[X] ikcp_create failed for peer %llu", (unsigned long long)peer.entry.primary_id);
+        return;
+    }
     ikcp_setoutput(peer.kcp, &Relay_Client::kcp_output);
     ikcp_nodelay(peer.kcp, 1, 10, 2, 1); // fast mode, like the KCP readme recommends for games
     ikcp_wndsize(peer.kcp, 256, 256);
-    ikcp_setmtu(peer.kcp, KCP_SEGMENT_MTU);
+    if (ikcp_setmtu(peer.kcp, KCP_SEGMENT_MTU) != 0) {
+        PRINT_DEBUG("[X] ikcp_setmtu failed for peer %llu", (unsigned long long)peer.entry.primary_id);
+        release_kcp(peer);
+        return;
+    }
     peer.kcp->stream = 1; // emulator messages can be bigger than KCP's message mode allows
-    peer.stream_in.clear();
-    peer.received_data = false;
 
     // empty frame = hello / keepalive, lets the other side know we're reachable
     send_kcp_frame(peer, nullptr, 0);
@@ -149,9 +187,9 @@ void Relay_Client::release_kcp(Peer &peer)
     }
 }
 
-void Relay_Client::send_kcp_frame(Peer &peer, const char *data, size_t len)
+bool Relay_Client::send_kcp_frame(Peer &peer, const char *data, size_t len)
 {
-    if (!peer.kcp) return;
+    if (!peer.kcp || len > MAX_FRAME_SIZE) return false;
 
     std::vector<char> frame(sizeof(uint32_t) + len);
     uint32_t size = (uint32_t)len;
@@ -162,9 +200,14 @@ void Relay_Client::send_kcp_frame(Peer &peer, const char *data, size_t len)
     const size_t chunk = (size_t)peer.kcp->mss * 64;
     for (size_t pos = 0; pos < frame.size(); pos += chunk) {
         size_t n = frame.size() - pos < chunk ? frame.size() - pos : chunk;
-        ikcp_send(peer.kcp, frame.data() + pos, (int)n);
+        if (ikcp_send(peer.kcp, frame.data() + pos, (int)n) < 0) {
+            // part of the frame is queued already, the stream framing is broken from here on
+            if (pos) reset_session("partial KCP frame");
+            return false;
+        }
     }
     ikcp_flush(peer.kcp);
+    return true;
 }
 
 void Relay_Client::read_kcp(Peer &peer)
@@ -182,8 +225,9 @@ void Relay_Client::read_kcp(Peer &peer)
         uint32_t size = 0;
         memcpy(&size, peer.stream_in.data() + pos, sizeof(size));
         if (size > MAX_FRAME_SIZE) {
-            PRINT_DEBUG("[X] bad frame size %u from peer %llu, resetting", size, (unsigned long long)peer.entry.primary_id);
-            create_kcp(peer);
+            PRINT_DEBUG("[X] bad frame size %u from peer %llu", size, (unsigned long long)peer.entry.primary_id);
+            // a one-sided KCP reset would leave the other side with old sequence numbers
+            reset_session("bad frame size");
             return;
         }
         if (peer.stream_in.size() - pos - sizeof(uint32_t) < size) break;
@@ -199,6 +243,8 @@ void Relay_Client::read_kcp(Peer &peer)
     }
 
     if (pos) peer.stream_in.erase(peer.stream_in.begin(), peer.stream_in.begin() + pos);
+    // give back the memory of a big message
+    if (peer.stream_in.empty() && peer.stream_in.capacity() > 1024 * 1024) std::vector<char>().swap(peer.stream_in);
 }
 
 void Relay_Client::send_register()
@@ -290,27 +336,34 @@ void Relay_Client::handle_peer_packet(const char *data, size_t len, const Endpoi
     if (!peer) return; // only talk to peers the relay told us about
 
     switch (type) {
+    // only a PUNCH/PUNCH_ACK with the peer's session can set the direct address,
+    // other direct packets only count when they come from the address we already use
     case relay_proto::PUNCH:
     case relay_proto::PUNCH_ACK: {
         uint32_t peer_session = r.u32();
         if (via_relay || !r.good() || peer_session != peer->entry.session) return;
         mark_direct(*peer, from);
+        peer->last_rx = clock_type::now();
         if (type == relay_proto::PUNCH) send_punch(*peer, relay_proto::PUNCH_ACK, from);
         break;
     }
 
     case relay_proto::KCP:
         if (!peer->kcp) return;
-        if (!via_relay) mark_direct(*peer, from);
+        // ikcp_input() checks the conversation id, which is derived from both sessions
         if (ikcp_input(peer->kcp, r.rest(), (long)r.rest_size()) == 0) {
+            if (!via_relay && peer->direct_ok && from == peer->direct_ep) peer->last_direct_rx = clock_type::now();
             peer->received_data = true;
+            peer->last_rx = clock_type::now();
             read_kcp(*peer);
         }
         break;
 
     case relay_proto::UNRELIABLE: {
-        if (!via_relay) mark_direct(*peer, from);
+        if (!via_relay && !(peer->direct_ok && from == peer->direct_ep)) return;
+        if (!via_relay) peer->last_direct_rx = clock_type::now();
         peer->received_data = true;
+        peer->last_rx = clock_type::now();
         Message msg{};
         msg.peer_id = peer->entry.primary_id;
         msg.data.assign(r.rest(), r.rest_size());
@@ -468,14 +521,21 @@ bool Relay_Client::send(uint64_t dest_id, const char *data, size_t len, bool rel
         return true;
     }
 
-    send_kcp_frame(*peer, data, len);
-    return true;
+    // reject the whole message instead of letting the queue grow while the peer doesn't ack
+    uint32_t segments = (uint32_t)((sizeof(uint32_t) + len) / peer->kcp->mss + 1);
+    if ((uint32_t)ikcp_waitsnd(peer->kcp) + segments > MAX_WAITSND_SEGMENTS) {
+        PRINT_DEBUG("[X] send queue to peer %llu full, dropping %zu bytes", (unsigned long long)peer->entry.primary_id, len);
+        return false;
+    }
+
+    return send_kcp_frame(*peer, data, len);
 }
 
 std::vector<Relay_Client::Peer_Info> Relay_Client::get_peers() const
 {
     std::vector<Peer_Info> out{};
     out.reserve(peers.size());
+    auto now = clock_type::now();
     for (auto &kv : peers) {
         const Peer &peer = *kv.second;
         Peer_Info info{};
@@ -485,7 +545,8 @@ std::vector<Relay_Client::Peer_Info> Relay_Client::get_peers() const
             info.ids.insert(info.ids.begin(), info.primary_id);
         }
         info.public_ep = peer.entry.public_ep;
-        info.received_data = peer.received_data;
+        info.alive = peer.received_data && now - peer.last_rx < PEER_ALIVE_TIMEOUT;
+        info.since_rx = now - peer.last_rx;
         info.direct = peer.direct_ok;
         out.push_back(std::move(info));
     }

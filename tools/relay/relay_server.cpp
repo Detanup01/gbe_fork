@@ -132,9 +132,11 @@ static void handle_register(relay_proto::Reader &r, const Endpoint &from)
         return;
     }
 
-    // the same instance may come back from a new address (NAT mapping changed)
+    // the same instance may come back from a new address (NAT mapping changed),
+    // only within its own game and room so it can't affect other groups
     for (auto it = clients.begin(); it != clients.end();) {
-        if (it->first != from && it->second.entry.primary_id == entry.primary_id) it = clients.erase(it);
+        const Client &o = it->second;
+        if (it->first != from && o.entry.primary_id == entry.primary_id && o.appid == appid && o.room == room) it = clients.erase(it);
         else ++it;
     }
 

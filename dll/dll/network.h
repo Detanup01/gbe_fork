@@ -21,6 +21,7 @@
 #include "base.h"
 #include "relay_client.h"
 #include <curl/curl.h>
+#include <future>
 
 #define DEFAULT_PORT 47584
 #define NUM_QUERY_PORTS 10
@@ -152,7 +153,10 @@ class Networking
     Relay_Client *relay = nullptr;
     std::string relay_server_addr{};
     std::chrono::high_resolution_clock::time_point last_relay_resolve{};
-    void resolve_relay_server();
+    // DNS runs in the background, Run() holds global_mutex and must not block on it
+    std::future<std::set<IP_PORT>> relay_resolve{};
+    void start_relay_resolve();
+    void apply_relay_resolve(const std::set<IP_PORT> &addrs);
     void run_relay();
     std::vector<uint64_t> relay_ids();
 

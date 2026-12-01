@@ -899,12 +899,16 @@ std::vector<uint64_t> Networking::relay_ids()
     return out;
 }
 
-void Networking::resolve_relay_server()
+void Networking::start_relay_resolve()
 {
     last_relay_resolve = std::chrono::high_resolution_clock::now();
-    if (!relay) return;
+    if (!relay || relay_resolve.valid()) return;
+    relay_resolve = std::async(std::launch::async, &Networking::resolve_ip, relay_server_addr);
+}
 
-    auto addrs = resolve_ip(relay_server_addr);
+void Networking::apply_relay_resolve(const std::set<IP_PORT> &addrs)
+{
+    if (!relay) return;
     if (addrs.empty()) {
         PRINT_DEBUG("[X] could not resolve relay server '%s'", relay_server_addr.c_str());
         return;
@@ -922,6 +926,7 @@ void Networking::resolve_relay_server()
     relay_proto::Endpoint server{};
     server.ip = addr.ip;
     server.port = addr.port;
+    if (server == relay->get_server()) return;
     PRINT_DEBUG("relay server '%s' resolved", relay_server_addr.c_str());
     relay->set_server(server);
 }
@@ -942,22 +947,39 @@ void Networking::setRelay(const std::string &server, const std::string &room, co
             send_packet_to(udp_socket, ip_port, const_cast<char *>(data), static_cast<unsigned long>(len));
         });
     relay->set_ids(relay_ids());
-    resolve_relay_server();
+    start_relay_resolve();
 }
 
 void Networking::run_relay()
 {
     if (!relay) return;
 
-    if (!relay->get_server().valid() && check_timedout(last_relay_resolve, 30.0)) {
-        resolve_relay_server();
+    if (relay_resolve.valid() && relay_resolve.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+        apply_relay_resolve(relay_resolve.get());
+    }
+    // resolve again if it never worked, or the relay stopped answering (its address may have changed)
+    if ((!relay->get_server().valid() && check_timedout(last_relay_resolve, 30.0)) ||
+        (relay->registration_lost_for() > std::chrono::seconds(30) && check_timedout(last_relay_resolve, 60.0))) {
+        start_relay_resolve();
     }
 
     relay->set_ids(relay_ids());
     relay->update();
 
     auto now = std::chrono::high_resolution_clock::now();
-    for (auto &peer : relay->get_peers()) {
+    auto peers = relay->get_peers();
+    for (auto &conn : connections) {
+        if (!conn.relay_ok) continue;
+        // the relay client dropped this peer, or stopped hearing from it
+        bool alive = std::any_of(peers.begin(), peers.end(), [&](const Relay_Client::Peer_Info &p) {
+            return p.alive && std::find(conn.ids.begin(), conn.ids.end(), CSteamID((uint64)p.primary_id)) != conn.ids.end();
+        });
+        if (!alive) conn.relay_ok = false;
+    }
+
+    for (auto &peer : peers) {
+        if (!peer.alive) continue;
+
         Connection *conn = find_connection((uint64)peer.primary_id, this->appid);
         if (!conn) {
             conn = new_connection((uint64)peer.primary_id, this->appid);
@@ -969,22 +991,28 @@ void Networking::run_relay()
         }
 
         for (auto id : peer.ids) add_id_connection(conn, (uint64)id);
-        conn->relay_ok = peer.received_data;
-        // the relay client drops peers that are gone, until then they are alive
-        if (peer.received_data) conn->last_received = now;
+        // alive = valid traffic from this peer recently (KCP keepalives keep it going while idle),
+        // the user timeout counts from that traffic, not from now
+        conn->relay_ok = true;
+        auto last_rx = now - std::chrono::duration_cast<std::chrono::high_resolution_clock::duration>(peer.since_rx);
+        if (last_rx > conn->last_received) conn->last_received = last_rx;
     }
 
     for (auto &m : relay->take_messages()) {
         Common_Message msg{};
         if (!msg.ParseFromString(m.data) || !msg.source_id()) continue;
 
+        // the sender id must belong to the peer the transport says it came from
         Connection *conn = find_connection((uint64)m.peer_id, this->appid);
-        if (conn) {
-            conn->last_received = now;
-            msg.set_source_ip(ntohl(conn->tcp_ip_port.ip));
-            msg.set_source_port(ntohs(conn->tcp_ip_port.port));
+        if (!conn || find_connection((uint64)msg.source_id(), this->appid) != conn) {
+            PRINT_DEBUG("[X] dropping relay message from peer %llu with source id %llu",
+                (unsigned long long)m.peer_id, (unsigned long long)msg.source_id());
+            continue;
         }
 
+        conn->last_received = now;
+        msg.set_source_ip(ntohl(conn->tcp_ip_port.ip));
+        msg.set_source_port(ntohs(conn->tcp_ip_port.port));
         do_callbacks_message(&msg);
     }
 }
