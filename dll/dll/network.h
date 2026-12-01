@@ -97,10 +97,24 @@ struct Connection {
     std::chrono::high_resolution_clock::time_point last_received{};
     bool from_relay = false; // only known through the relay, don't try LAN TCP
     bool relay_ok = false; // reachable through the relay client (direct or relayed)
+    // transport used for reliable messages, kept per peer so messages can't overtake each other
+    uint8 transport = 0; // Networking::TRANSPORT_*
+};
+
+// how we're connected to a user, for display (overlay)
+enum class Connection_Type : uint8 {
+    None, // not connected (yet)
+    Lan, // TCP, found on the LAN (or custom broadcasts)
+    Direct, // relay assisted, NAT hole punched direct UDP
+    Relay, // through the relay server
 };
 
 class Networking
 {
+    static constexpr uint8 TRANSPORT_NONE = 0;
+    static constexpr uint8 TRANSPORT_TCP = 1;
+    static constexpr uint8 TRANSPORT_RELAY = 2;
+
     bool enabled = false;
     bool query_alive{};
     std::chrono::high_resolution_clock::time_point last_run{};
@@ -178,6 +192,7 @@ public:
 
     uint32 getIP(CSteamID id);
     uint16 getPort(CSteamID id);
+    Connection_Type getConnectionType(CSteamID id);
     uint32 getOwnIP();
 
     void startQuery(IP_PORT ip_port);

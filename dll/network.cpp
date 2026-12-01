@@ -1326,6 +1326,26 @@ uint32 Networking::getIP(CSteamID id)
     return 0;
 }
 
+Connection_Type Networking::getConnectionType(CSteamID id)
+{
+    Connection *conn = find_connection(id, this->appid);
+    if (!conn) return Connection_Type::None;
+
+    bool tcp_ok = conn->tcp_socket_incoming.received_data || conn->tcp_socket_outgoing.received_data;
+    uint8 transport = conn->transport;
+    if (transport == TRANSPORT_NONE) {
+        // nothing sent yet, show what would be used
+        transport = tcp_ok ? TRANSPORT_TCP : (conn->relay_ok ? TRANSPORT_RELAY : TRANSPORT_NONE);
+    }
+
+    if (transport == TRANSPORT_TCP) return Connection_Type::Lan;
+    if (transport == TRANSPORT_RELAY && relay && !conn->ids.empty()) {
+        return relay->is_direct(conn->ids[0].ConvertToUint64()) ? Connection_Type::Direct : Connection_Type::Relay;
+    }
+
+    return Connection_Type::None;
+}
+
 uint16 Networking::getPort(CSteamID id)
 {
     Connection *conn = find_connection(id, this->appid);
@@ -1361,7 +1381,33 @@ bool Networking::sendTo(Common_Message *msg, bool reliable, Connection *conn)
     if (!ret && conn) {
         bool tcp_ok = conn->tcp_socket_incoming.received_data || conn->tcp_socket_outgoing.received_data;
         uint64 relay_dest = conn->ids.empty() ? 0 : conn->ids[0].ConvertToUint64();
-        if (!tcp_ok && relay && relay_dest && relay->can_send(relay_dest)) {
+        bool relay_usable = relay && relay_dest && relay->can_send(relay_dest);
+
+        // stick to one transport per peer, otherwise a message sent over LAN TCP could
+        // arrive before an earlier one that is still in flight over KCP (or the other way around)
+        const uint8 old_transport = conn->transport;
+        switch (conn->transport) {
+        case TRANSPORT_TCP:
+            // TCP died, whatever was still in its buffer is lost anyway
+            if (!tcp_ok) conn->transport = relay_usable ? TRANSPORT_RELAY : TRANSPORT_NONE;
+            break;
+        case TRANSPORT_RELAY:
+            if (!relay_usable) {
+                conn->transport = tcp_ok ? TRANSPORT_TCP : TRANSPORT_NONE;
+            } else if (tcp_ok && relay->is_idle(relay_dest)) {
+                // all KCP data was acknowledged, the peer handles it before anything that arrives over TCP
+                conn->transport = TRANSPORT_TCP;
+            }
+            break;
+        default:
+            conn->transport = tcp_ok ? TRANSPORT_TCP : (relay_usable ? TRANSPORT_RELAY : TRANSPORT_NONE);
+            break;
+        }
+        if (old_transport != conn->transport) {
+            PRINT_DEBUG("transport to %llu: %u -> %u (1=TCP, 2=relay/KCP)", (unsigned long long)relay_dest, (unsigned)old_transport, (unsigned)conn->transport);
+        }
+
+        if (conn->transport == TRANSPORT_RELAY) {
             std::string buffer = msg->SerializeAsString();
             ret = relay->send(relay_dest, buffer.data(), buffer.size(), reliable);
         } else if (reliable || !conn->udp_pinged) {

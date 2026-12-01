@@ -437,6 +437,18 @@ bool Relay_Client::can_send(uint64_t dest_id)
     return peer && peer->kcp && (peer->direct_ok || registered);
 }
 
+bool Relay_Client::is_direct(uint64_t dest_id)
+{
+    Peer *peer = find_peer(dest_id);
+    return peer && peer->direct_ok;
+}
+
+bool Relay_Client::is_idle(uint64_t dest_id)
+{
+    Peer *peer = find_peer(dest_id);
+    return !peer || !peer->kcp || ikcp_waitsnd(peer->kcp) == 0;
+}
+
 bool Relay_Client::send(uint64_t dest_id, const char *data, size_t len, bool reliable)
 {
     Peer *peer = find_peer(dest_id);

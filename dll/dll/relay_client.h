@@ -109,6 +109,10 @@ public:
     // dest_id may be any steam id of the peer instance
     bool send(uint64_t dest_id, const char *data, size_t len, bool reliable);
     bool can_send(uint64_t dest_id);
+    // the hole punch to this peer succeeded
+    bool is_direct(uint64_t dest_id);
+    // all reliable data sent to this peer was acknowledged
+    bool is_idle(uint64_t dest_id);
 
     std::vector<Peer_Info> get_peers() const;
     std::vector<Message> take_messages();

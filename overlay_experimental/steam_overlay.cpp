@@ -856,6 +856,36 @@ void Steam_Overlay::show_test_achievement()
     // sound is now played when notification is actually shown (delayed with queue)
 }
 
+void Steam_Overlay::render_connection_type(uint8 connection_type)
+{
+    const char *tag = nullptr;
+    const char *tooltip = nullptr;
+    ImVec4 color{};
+    switch (static_cast<Connection_Type>(connection_type)) {
+    case Connection_Type::Lan:
+        tag = "[LAN]";
+        tooltip = "Connected over the local network (TCP)";
+        color = ImVec4(0.45f, 0.9f, 0.45f, 1.0f);
+        break;
+    case Connection_Type::Direct:
+        tag = "[P2P]";
+        tooltip = "Direct connection over the internet (NAT hole punching)";
+        color = ImVec4(0.45f, 0.8f, 1.0f, 1.0f);
+        break;
+    case Connection_Type::Relay:
+        tag = "[Relay]";
+        tooltip = "Connected through the relay server";
+        color = ImVec4(1.0f, 0.75f, 0.3f, 1.0f);
+        break;
+    default:
+        return;
+    }
+
+    ImGui::SameLine();
+    ImGui::TextColored(color, "%s", tag);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tooltip);
+}
+
 void Steam_Overlay::build_friend_context_menu(Friend const& frd, friend_window_state& state)
 {
     if (ImGui::BeginPopupContextItem("Friends_ContextMenu", 1)) {
@@ -2127,11 +2157,13 @@ void Steam_Overlay::render_main_window()
                 std::for_each(friends.begin(), friends.end(), [this](std::pair<Friend const, friend_window_state> &i) {
                     ImGui::PushID(i.second.id-base_friend_window_id+base_friend_item_id);
 
-                    ImGui::Selectable(i.second.window_title.c_str(), false, ImGuiSelectableFlags_AllowDoubleClick);
+                    ImGui::Selectable(i.second.window_title.c_str(), false, ImGuiSelectableFlags_AllowDoubleClick,
+                        ImVec2(ImGui::CalcTextSize(i.second.window_title.c_str()).x, 0));
                     build_friend_context_menu(i.first, i.second);
                     if (ImGui::IsItemClicked() && ImGui::IsMouseDoubleClicked(0)) {
                         i.second.window_state |= window_state_show;
                     }
+                    render_connection_type(i.second.connection_type);
 
                     ImGui::PopID();
 
@@ -2827,6 +2859,8 @@ void Steam_Overlay::steam_run_callback_friends_actions()
 
     std::for_each(friends.begin(), friends.end(), [this](std::pair<Friend const, friend_window_state> &i) {
         i.second.joinable = is_friend_joinable(i);
+        // read here (global_mutex is held), the render thread only shows the cached value
+        i.second.connection_type = static_cast<uint8>(network->getConnectionType((uint64)i.first.id()));
     });
 
     while (!has_friend_action.empty()) {

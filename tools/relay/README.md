@@ -38,6 +38,18 @@ Everyone must use the same `relay_server`, `relay_room` and `relay_password`.
 
 ## Diagnostics
 
+The friends list in the experimental overlay shows how each player is connected:
+
+| Tag | Meaning |
+|---|---|
+| `[LAN]` | local network (TCP) |
+| `[P2P]` | direct over the internet, NAT hole punching worked |
+| `[Relay]` | through the relay server |
+
+Reliable messages to a player always use one path at a time. When a player is found on the LAN while
+messages are still in flight over the relay/KCP path, the emulator only switches to LAN TCP once all of
+them were acknowledged, so messages can't arrive out of order.
+
 Setting the environment variable `GBE_RELAY_FORCE_RELAY=1` before starting the game disables hole punching,
 so all traffic goes through the relay. The debug build of the emulator logs the relay state
 (registration, peers, direct connections) in its `STEAM_LOG_*.log`.

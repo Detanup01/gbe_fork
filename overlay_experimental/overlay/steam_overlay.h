@@ -45,6 +45,7 @@ struct friend_window_state
     char chat_input[max_chat_len];
 
     bool joinable;
+    uint8 connection_type = 0; // Connection_Type (dll/network.h), updated from the steam callback thread
 };
 
 struct Friend_Less
@@ -350,6 +351,8 @@ class Steam_Overlay
 
     // Right click on friend
     void build_friend_context_menu(Friend const& frd, friend_window_state &state);
+    // colored [LAN] / [P2P] / [Relay] tag on the same line as the last item
+    void render_connection_type(uint8 connection_type);
     // Double click on friend
     void build_friend_window(Friend const& frd, friend_window_state &state);
     std::chrono::milliseconds get_notification_duration(notification_type type);
