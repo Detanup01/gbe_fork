@@ -38,6 +38,9 @@ fi
 if [[ -d "$target_src_dir/tools/lobby_connect" ]]; then
   cp -f "post_build/README.lobby_connect.md" "$target_src_dir/tools/lobby_connect/"
 fi
+if [[ -d "$target_src_dir/tools/relay" ]]; then
+  cp -f "tools/relay/README.md" "$target_src_dir/tools/relay/README.relay.md"
+fi
 # ::::::::::::::::::::::::::::::::::::::::::
 
 archive_dir="$script_dir/$out_dir/$1"
