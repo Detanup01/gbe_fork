@@ -858,7 +858,7 @@ void Steam_Overlay::show_test_achievement()
 
 void Steam_Overlay::build_friend_context_menu(Friend const& frd, friend_window_state& state)
 {
-    if (ImGui::BeginPopupContextItem("Friends_ContextMenu", 1)) {
+    if (ImGui::BeginPopupContextItem("Friends_ContextMenu", ImGuiPopupFlags_MouseButtonRight)) {
         // this is set to true if any button was clicked
         // otherwise, after clicking any button, the menu will be persistent
         bool close_popup = false;
@@ -1662,6 +1662,10 @@ bool Steam_Overlay::try_load_ach_icon(Overlay_Achievement &ach, bool achieved, b
 
     int &icon_handle = achieved ? ach.icon_handle : ach.icon_gray_handle;
     if (Settings::UNLOADED_IMAGE_HANDLE == icon_handle) { // not loaded yet
+        // the render thread holds overlay_mutex here, while game threads lock global_mutex -> overlay_mutex,
+        // so never block on global_mutex, just retry on a later frame
+        std::unique_lock<std::recursive_mutex> lock(global_mutex, std::try_to_lock);
+        if (!lock.owns_lock()) return false;
         icon_handle = get_steam_client()->steam_user_stats->get_achievement_icon_handle(ach.name, achieved);
     }
     auto image_info = settings->get_image(icon_handle);
@@ -2178,11 +2182,6 @@ void Steam_Overlay::render_main_window()
                 auto render_ach = [this](Overlay_Achievement &x) {
                     const bool achieved = x.achieved;
                     const bool hidden = x.hidden && !achieved;
-
-                    if (x.unlock_percentage < 0.0f && x.name.size()) {
-                        x.unlock_percentage = static_cast<float>(
-                            get_steam_client()->steam_user_stats->GetAchievementUnlockPercentage(x.name.c_str()));
-                    }
 
                     // Load only the icon matching the current state.
                     // The other variant is loaded by the background pagination or on state change.
