@@ -31,7 +31,10 @@ constexpr size_t MAX_IDS_PER_PEER = 8;
 
 enum Type : uint8_t {
     // client -> relay: u64 primary_id, u32 session, u32 appid, u32 local_ip, u16 local_port,
-    //                  u8 id_count, u64 ids[], str room, str password
+    //                  u8 id_count, u64 ids[], str room, str password, u64 cookie, u64 auth_token
+    // cookie: the last one from CHALLENGE (0 at first), proves the client receives packets at its address
+    // auth_token: random per emulator instance, never sent to other clients, needed to take over
+    //             the same primary_id from another address
     REGISTER = 1,
     // relay -> client: u32 public_ip, u16 public_port
     REGISTER_OK = 2,
@@ -49,6 +52,8 @@ enum Type : uint8_t {
     KCP = 8,
     // client -> client (direct or inside RELAY): u64 src_primary_id, serialized Common_Message
     UNRELIABLE = 9,
+    // relay -> client: u64 cookie, answer to a REGISTER without a valid cookie, the client registers again with it
+    CHALLENGE = 10,
 };
 
 // ip and port values are kept in host byte order inside the protocol helpers

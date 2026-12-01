@@ -50,6 +50,7 @@ Relay_Client::Relay_Client(const Endpoint &server, const std::string &room, cons
     do {
         session = rd();
     } while (!session);
+    auth_token = ((uint64_t)rd() << 32) | rd();
 
     start_time = clock_type::now();
     const char *force = std::getenv("GBE_RELAY_FORCE_RELAY");
@@ -256,7 +257,7 @@ void Relay_Client::send_register()
     size_t count = ids.size() > relay_proto::MAX_IDS_PER_PEER ? relay_proto::MAX_IDS_PER_PEER : ids.size();
     w.u8((uint8_t)count);
     for (size_t i = 0; i < count; ++i) w.u64(ids[i]);
-    w.str(room).str(password);
+    w.str(room).str(password).u64(cookie).u64(auth_token);
 
     send_fn(server, w.data().data(), w.data().size());
     last_register_tx = clock_type::now();
@@ -397,12 +398,22 @@ bool Relay_Client::handle_packet(const char *data, size_t len, const Endpoint &f
 
     case relay_proto::REGISTER_DENIED:
         if (!from_server) break;
+        denied_reason = r.str();
         if (!denied_logged) {
-            PRINT_DEBUG("[X] relay denied registration: %s", r.str().c_str());
+            PRINT_DEBUG("[X] relay denied registration: %s", denied_reason.c_str());
             denied_logged = true;
         }
         registered = false;
         break;
+
+    case relay_proto::CHALLENGE: {
+        if (!from_server) break;
+        uint64_t c = r.u64();
+        if (!r.good() || !c || c == cookie) break; // the same cookie again would only loop
+        cookie = c;
+        send_register();
+        break;
+    }
 
     case relay_proto::PEERS:
         if (from_server) handle_peers(r);
@@ -557,7 +568,7 @@ std::string Relay_Client::status(bool &ok) const
 {
     ok = registered;
     if (!server.valid()) return "server address not resolved";
-    if (denied_logged) return "rejected, wrong password?";
+    if (denied_logged) return "rejected: " + (denied_reason.empty() ? std::string("unknown reason") : denied_reason);
     if (!registered) return "connecting...";
 
     size_t direct = 0;

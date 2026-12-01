@@ -70,6 +70,9 @@ private:
 
     bool registered = false;
     bool denied_logged = false;
+    std::string denied_reason{};
+    uint64_t cookie = 0; // from the relay's CHALLENGE, proves we receive at our address
+    uint64_t auth_token = 0; // secret, lets only this instance take over its id from a new address
     bool force_relay = false; // env GBE_RELAY_FORCE_RELAY=1, no hole punching (diagnostics)
     Endpoint public_ep{};
     clock_type::time_point start_time{};
