@@ -492,6 +492,21 @@ std::vector<Relay_Client::Peer_Info> Relay_Client::get_peers() const
     return out;
 }
 
+std::string Relay_Client::status(bool &ok) const
+{
+    ok = registered;
+    if (!server.valid()) return "server address not resolved";
+    if (denied_logged) return "rejected, wrong password?";
+    if (!registered) return "connecting...";
+
+    size_t direct = 0;
+    for (auto &kv : peers) direct += kv.second->direct_ok ? 1 : 0;
+    char buf[192];
+    snprintf(buf, sizeof(buf), "connected (room '%s'), public address %s, %zu other player(s), %zu via P2P",
+        room.c_str(), ep_str(public_ep).c_str(), peers.size(), direct);
+    return buf;
+}
+
 std::vector<Relay_Client::Message> Relay_Client::take_messages()
 {
     std::vector<Message> out{};

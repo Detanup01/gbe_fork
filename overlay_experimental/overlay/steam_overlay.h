@@ -141,6 +141,9 @@ class Steam_Overlay
     
     bool show_overlay = false;
     bool show_user_info = false;
+    // relay state for the user info, updated from the steam callback thread
+    std::string relay_status{};
+    bool relay_status_ok = false;
     bool show_achievements = false;
     bool show_settings = false;
 

@@ -193,6 +193,8 @@ public:
     uint32 getIP(CSteamID id);
     uint16 getPort(CSteamID id);
     Connection_Type getConnectionType(CSteamID id);
+    // empty when no relay is configured
+    std::string getRelayStatus(bool &ok);
     uint32 getOwnIP();
 
     void startQuery(IP_PORT ip_port);

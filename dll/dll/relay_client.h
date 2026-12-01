@@ -116,6 +116,8 @@ public:
 
     std::vector<Peer_Info> get_peers() const;
     std::vector<Message> take_messages();
+    // short state text for the overlay, ok = registered at the relay
+    std::string status(bool &ok) const;
 };
 
 #endif // RELAY_CLIENT_INCLUDE

@@ -1961,6 +1961,11 @@ void Steam_Overlay::render_main_window()
                 settings->get_local_steam_id().ConvertToUint64(),
                 settings->get_local_game_id().AppID());
 
+            if (!relay_status.empty()) {
+                ImGui::TextColored(relay_status_ok ? ImVec4(0.3f, 0.85f, 0.3f, 1.0f) : ImVec4(1.0f, 0.6f, 0.2f, 1.0f),
+                    "%s", relay_status.c_str());
+            }
+
             if (settings->record_playtime && playtime_counter && settings->overlay_appearance.show_playtime_in_user_info) {
                 uint64_t session_sec = playtime_counter->session_seconds();
                 unsigned ss = static_cast<unsigned>(session_sec % 60);
@@ -2862,6 +2867,7 @@ void Steam_Overlay::steam_run_callback_friends_actions()
         // read here (global_mutex is held), the render thread only shows the cached value
         i.second.connection_type = static_cast<uint8>(network->getConnectionType((uint64)i.first.id()));
     });
+    relay_status = network->getRelayStatus(relay_status_ok);
 
     while (!has_friend_action.empty()) {
         auto friend_info = friends.find(has_friend_action.front());

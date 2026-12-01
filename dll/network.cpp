@@ -1326,6 +1326,13 @@ uint32 Networking::getIP(CSteamID id)
     return 0;
 }
 
+std::string Networking::getRelayStatus(bool &ok)
+{
+    ok = false;
+    if (!relay) return {};
+    return "Relay " + relay_server_addr + ": " + relay->status(ok);
+}
+
 Connection_Type Networking::getConnectionType(CSteamID id)
 {
     Connection *conn = find_connection(id, this->appid);
