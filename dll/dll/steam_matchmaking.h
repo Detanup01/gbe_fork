@@ -108,7 +108,8 @@ public ISteamMatchmaking
     bool send_clients_packet(CSteamID lobby_id, Lobby_Messages *message);
     bool send_lobby_members_packet(CSteamID lobby_id, Lobby_Messages *message);
 
-    bool change_owner(Lobby *lobby, CSteamID new_owner);
+    // notify_self = false when we just left the lobby, steam sends no more callbacks for it then
+    bool change_owner(Lobby *lobby, CSteamID new_owner, bool notify_self = true);
 
     void send_gameservercreated_cb(uint64 room_id, uint64 server_id, uint32 ip, uint16 port);
 
