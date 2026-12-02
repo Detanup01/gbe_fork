@@ -1209,7 +1209,9 @@ bool Steam_Friends::InviteUserToGame( CSteamID steamIDFriend, const char *pchCon
     msg.set_allocated_friend_messages(friend_messages);
     msg.set_source_id(settings->get_local_steam_id().ConvertToUint64());
     msg.set_dest_id(steamIDFriend.ConvertToUint64());
-    return network->sendTo(&msg, true);
+    bool sent = network->sendTo(&msg, true);
+    if (sent) overlay->InviteSent(steamIDFriend.ConvertToUint64());
+    return sent;
 }
 
 

@@ -455,6 +455,10 @@ The invitations are sent:
 The game must be in a lobby or have set a `connect` rich presence, otherwise there is nothing to invite to.  
 Check the example file in the `steam_settings` folder  
 
+With the experimental overlay:
+* You get a notification for every invitation you send (game, overlay "Invite" button or hotkey).
+* Right click a friend -> `Invite lists` adds or removes the friend in `auto_accept_invite.txt` and `auto_send_invite.txt`. The file is saved right away. Removing the last friend deletes the file, because an empty file would apply to everyone. If a file is empty (= everyone) the entry is greyed out.
+
 ---
 
 ## Enable non-LAN behavior in `steam_matchmaking_servers`:

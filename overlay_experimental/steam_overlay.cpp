@@ -391,6 +391,12 @@ void Steam_Overlay::create_fonts()
         font_builder.AddText(translationTestAchievement[i]);
         font_builder.AddText(translationInvite[i]);
         font_builder.AddText(translationInviteAll[i]);
+        font_builder.AddText(translationInviteSent[i]);
+        font_builder.AddText(translationHistoryInviteSent[i]);
+        font_builder.AddText(translationInviteLists[i]);
+        font_builder.AddText(translationAutoAcceptInvites[i]);
+        font_builder.AddText(translationAutoSendInvites[i]);
+        font_builder.AddText(translationInviteListEveryone[i]);
         font_builder.AddText(translationJoin[i]);
         font_builder.AddText(translationInvitedYouToJoinTheGame[i]);
         font_builder.AddText(translationAccept[i]);
@@ -798,6 +804,7 @@ bool Steam_Overlay::submit_notification(
         case notification_type::achievement_progress:
         case notification_type::achievement:
         case notification_type::auto_accept_invite:
+        case notification_type::invite_sent:
         case notification_type::message:
         case notification_type::screenshot:
             // nothing
@@ -858,7 +865,7 @@ void Steam_Overlay::show_test_achievement()
 
 void Steam_Overlay::build_friend_context_menu(Friend const& frd, friend_window_state& state)
 {
-    if (ImGui::BeginPopupContextItem("Friends_ContextMenu", 1)) {
+    if (ImGui::BeginPopupContextItem("Friends_ContextMenu", ImGuiPopupFlags_MouseButtonRight)) {
         // this is set to true if any button was clicked
         // otherwise, after clicking any button, the menu will be persistent
         bool close_popup = false;
@@ -897,6 +904,24 @@ void Steam_Overlay::build_friend_context_menu(Friend const& frd, friend_window_s
                     has_friend_action.push(frd);
                 }
             }
+        }
+
+        // add/remove the friend in auto_accept_invite.txt and auto_send_invite.txt
+        if (ImGui::BeginMenu(translationInviteLists[current_language])) {
+            auto list_item = [&](const char *label, const char *file_name, bool listed, bool everyone, int toggle_flag) {
+                // an empty file applies to everyone, single friends can't be toggled then
+                if (ImGui::MenuItem(label, nullptr, listed || everyone, !everyone)) {
+                    close_popup = true;
+                    state.window_state |= toggle_flag;
+                    has_friend_action.push(frd);
+                }
+                if (everyone && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+                    ImGui::SetTooltip(translationInviteListEveryone[current_language], file_name);
+                }
+            };
+            list_item(translationAutoAcceptInvites[current_language], "auto_accept_invite.txt", state.auto_accept, auto_accept_everyone, window_state_toggle_auto_accept);
+            list_item(translationAutoSendInvites[current_language], "auto_send_invite.txt", state.auto_send, auto_send_everyone, window_state_toggle_auto_send);
+            ImGui::EndMenu();
         }
 
         if (close_popup || invite_all_friends_clicked) {
@@ -1023,6 +1048,7 @@ std::chrono::milliseconds Steam_Overlay::get_notification_duration(notification_
         return std::chrono::milliseconds(settings->overlay_appearance.notification_duration_progress);
 
     case notification_type::auto_accept_invite:
+    case notification_type::invite_sent:
         return Notification::default_show_time;
 
     case notification_type::screenshot:
@@ -1284,6 +1310,7 @@ void Steam_Overlay::build_notifications(float width, float height)
             case notification_type::achievement_progress:
             case notification_type::achievement:
             case notification_type::auto_accept_invite:
+            case notification_type::invite_sent:
             case notification_type::message:
                 extra_flags |= ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoInputs;
             break;
@@ -1362,6 +1389,7 @@ void Steam_Overlay::build_notifications(float width, float height)
                 break;
 
                 case notification_type::auto_accept_invite:
+                case notification_type::invite_sent:
                 case notification_type::screenshot:
                     ImGui::TextWrapped("%s", it->message.c_str());
                 break;
@@ -1486,6 +1514,7 @@ void Steam_Overlay::build_notifications(float width, float height)
                 case notification_type::achievement_progress:
                 case notification_type::achievement:
                 case notification_type::auto_accept_invite:
+                case notification_type::invite_sent:
                 case notification_type::message:
                 case notification_type::screenshot:
                     // nothing
@@ -2077,6 +2106,7 @@ void Steam_Overlay::render_main_window()
                             case notification_type::achievement: type_label = translationHistoryAchievement[current_language]; break;
                             case notification_type::achievement_progress: type_label = translationHistoryProgress[current_language]; break;
                             case notification_type::auto_accept_invite: type_label = translationHistoryAutoInvite[current_language]; break;
+                            case notification_type::invite_sent: type_label = translationHistoryInviteSent[current_language]; break;
                             case notification_type::screenshot: type_label = translationHistoryScreenshot[current_language]; break;
                         }
 
@@ -2825,8 +2855,12 @@ void Steam_Overlay::steam_run_callback_friends_actions()
     Steam_Friends* steamFriends = get_steam_client()->steam_friends;
     Steam_Matchmaking* steamMatchmaking = get_steam_client()->steam_matchmaking;
 
+    auto_accept_everyone = settings->auto_accept_any_overlay_invites;
+    auto_send_everyone = settings->auto_send_any_overlay_invites;
     std::for_each(friends.begin(), friends.end(), [this](std::pair<Friend const, friend_window_state> &i) {
         i.second.joinable = is_friend_joinable(i);
+        i.second.auto_accept = !!settings->auto_accept_overlay_invites_friends.count((uint64)i.first.id());
+        i.second.auto_send = !!settings->auto_send_overlay_invites_friends.count((uint64)i.first.id());
     });
 
     while (!has_friend_action.empty()) {
@@ -2904,10 +2938,74 @@ void Steam_Overlay::steam_run_callback_friends_actions()
 
                 friend_info->second.window_state &= ~window_state_join;
             }
+            if (friend_info->second.window_state & window_state_toggle_auto_accept) {
+                toggle_invite_list(friend_id, true);
+                friend_info->second.window_state &= ~window_state_toggle_auto_accept;
+            }
+            if (friend_info->second.window_state & window_state_toggle_auto_send) {
+                toggle_invite_list(friend_id, false);
+                friend_info->second.window_state &= ~window_state_toggle_auto_send;
+            }
         }
         has_friend_action.pop();
     }
 
+    // one notification for all invitations sent since the last callback (e.g. the hotkey invites several players)
+    std::vector<uint64> sent_to{};
+    {
+        std::lock_guard<std::mutex> lock(invite_sent_mutex);
+        sent_to.swap(invite_sent_queue);
+    }
+    if (sent_to.size()) {
+        // e.g. lobby + game invite to the same friend
+        std::sort(sent_to.begin(), sent_to.end());
+        sent_to.erase(std::unique(sent_to.begin(), sent_to.end()), sent_to.end());
+        std::string names{};
+        for (uint64 id : sent_to) {
+            auto it = std::find_if(friends.begin(), friends.end(), [id](std::pair<Friend const, friend_window_state> const &f) { return (uint64)f.first.id() == id; });
+            std::string name = it != friends.end() ? it->first.name() : std::to_string(id);
+            if (names.size()) names += ", ";
+            names += name;
+        }
+        char tmp[TRANSLATION_BUFFER_SIZE]{};
+        snprintf(tmp, sizeof(tmp), translationInviteSent[current_language], names.c_str());
+        submit_notification(notification_type::invite_sent, tmp);
+    }
+
+}
+
+// adds the friend to auto_accept_invite.txt / auto_send_invite.txt or removes it, and saves the file
+void Steam_Overlay::toggle_invite_list(uint64 friend_id, bool accept_list)
+{
+    // an empty file means everyone, the menu item is disabled then
+    if (accept_list ? settings->auto_accept_any_overlay_invites : settings->auto_send_any_overlay_invites) return;
+
+    auto &ids = accept_list ? settings->auto_accept_overlay_invites_friends : settings->auto_send_overlay_invites_friends;
+    if (!ids.erase(friend_id)) ids.insert(friend_id);
+
+    std::string path = Local_Storage::get_game_settings_path() + (accept_list ? "auto_accept_invite.txt" : "auto_send_invite.txt");
+    if (ids.empty()) {
+        // an empty file would mean "everyone", remove it to turn the list off again
+        std::error_code ec{};
+        std::filesystem::remove(std::filesystem::u8path(path), ec);
+        PRINT_DEBUG("removed '%s' (list is empty)", path.c_str());
+        return;
+    }
+
+    std::ofstream file(std::filesystem::u8path(path), std::ios::out | std::ios::trunc);
+    for (uint64 id : ids) {
+        file << id << "\n";
+    }
+    PRINT_DEBUG("saved %zu id(s) to '%s', ok=%i", ids.size(), path.c_str(), (int)!!file);
+}
+
+void Steam_Overlay::InviteSent(uint64 friend_id)
+{
+    if (settings->disable_overlay || settings->disable_overlay_friend_notification) return;
+
+    std::lock_guard<std::mutex> lock(invite_sent_mutex);
+    // shortcut: capped so it can't grow while the overlay is never ready, the oldest ones are kept
+    if (invite_sent_queue.size() < 64) invite_sent_queue.push_back(friend_id);
 }
 
 void Steam_Overlay::steam_run_callback()

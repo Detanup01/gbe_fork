@@ -28,13 +28,15 @@ enum window_state
     window_state_rich_invite    = 1<<4,
     window_state_send_message   = 1<<5,
     window_state_need_attention = 1<<6,
+    window_state_toggle_auto_accept = 1<<7,
+    window_state_toggle_auto_send   = 1<<8,
 
 };
 
 struct friend_window_state
 {
     int id;
-    uint8 window_state;
+    uint16 window_state;
     std::string window_title;
     union // The invitation (if any)
     {
@@ -45,6 +47,9 @@ struct friend_window_state
     char chat_input[max_chat_len];
 
     bool joinable;
+    // friend is in auto_accept_invite.txt / auto_send_invite.txt, refreshed by the steam callback
+    bool auto_accept{};
+    bool auto_send{};
 };
 
 struct Friend_Less
@@ -63,6 +68,7 @@ enum class notification_type
     achievement_progress,
     auto_accept_invite,
     screenshot,
+    invite_sent,
 };
 
 struct Overlay_Achievement
@@ -166,6 +172,13 @@ class Steam_Overlay
     bool notification_history_cache_dirty = false;
     // used when the button "Invite all" is clicked
     std::atomic<bool> invite_all_friends_clicked = false;
+    // ids of friends we sent an invitation to, filled while holding the global mutex,
+    // shown as notifications from the steam callback (no overlay_mutex there, see steam_run_callback())
+    std::mutex invite_sent_mutex{};
+    std::vector<uint64> invite_sent_queue{};
+    // the invite list files are empty = they apply to everyone, refreshed by the steam callback
+    bool auto_accept_everyone = false;
+    bool auto_send_everyone = false;
     // the lobby the game passed to the last OpenOverlayInvite() call
     // (ActivateGameOverlayInviteDialog()). invite_friend() must send the invitation
     // to this specific lobby, not the last joined one
@@ -395,6 +408,7 @@ class Steam_Overlay
     // invite a single friend
     void invite_friend(uint64 friend_id, class Steam_Friends* steamFriends, class Steam_Matchmaking* steamMatchmaking);
     void steam_run_callback_friends_actions();
+    void toggle_invite_list(uint64 friend_id, bool accept_list);
     void steam_run_callback();
 
     void networking_msg_received(Common_Message* msg);
@@ -432,6 +446,9 @@ public:
     void FriendDisconnect(Friend _friend);
 
     void AddAchievementNotification(const std::string &ach_name, nlohmann::json const& ach, bool for_progress);
+
+    // an invitation was sent to this friend (game, lobby, overlay button or hotkey)
+    void InviteSent(uint64 friend_id);
 
     // Rate-limiting queue functions
     void process_achievement_queue();
@@ -471,6 +488,7 @@ public:
     void FriendDisconnect(Friend _friend) {}
 
     void AddAchievementNotification(const std::string &ach_name, nlohmann::json const& ach, bool for_progress) {}
+    void InviteSent(uint64 friend_id) {}
     void process_achievement_queue() {}
 };
 
