@@ -733,6 +733,7 @@ bool Steam_User_Stats::GetAchievementAchievedPercent( const char *pchName, float
     PRINT_DEBUG("'%s'", pchName);
     std::lock_guard<std::recursive_mutex> lock(global_mutex);
 
+    if (!pchName) return false;
     auto it = defined_achievements_find(pchName);
     if (defined_achievements.end() == it) return false;
 

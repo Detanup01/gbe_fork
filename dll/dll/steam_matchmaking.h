@@ -88,6 +88,8 @@ public ISteamMatchmaking
     bool searching{};
 
     std::vector<struct Chat_Entry> chat_entries{};
+    // chat ids are (index + 1 + chat_entries_dropped), old entries get dropped to bound memory
+    uint32 chat_entries_dropped{};
     std::vector<struct Data_Requested> data_requested{};
 
     std::map<uint64, ::google::protobuf::Map<std::string, std::string>> self_lobby_member_data{};

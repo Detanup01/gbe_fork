@@ -1,4 +1,7 @@
 #include <regex>
+#include <set>
+#include <vector>
+#include <algorithm>
 #include <string>
 #include <fstream>
 #include <iostream>
@@ -64,8 +67,9 @@ const static std::vector<std::string> interface_patterns = {
 
 size_t findinterface(
     std::ofstream &out_file,
-    const std::string &file_contents,
-    const std::string &interface_patt)
+    std::set<std::string> &written,
+    const std::string &interface_patt,
+    const std::string &file_contents)
 {
     std::regex interface_regex(interface_patt);
 
@@ -92,12 +96,16 @@ size_t findinterface(
         matches.erase(rm, matches.end());
     }
 
+    // the same string can appear many times in a binary, write each interface once
+    size_t count = 0;
     for (const std::string &match : matches)
     {
+        if (!written.insert(match).second) continue;
         out_file << match << std::endl;
+        ++count;
     }
 
-    return matches.size();
+    return count;
 }
 
 int main(int argc, char *argv[])
@@ -133,10 +141,11 @@ int main(int argc, char *argv[])
     }
 
     size_t total_matches = 0;
+    std::set<std::string> written{};
 
     for (const auto &patt : interface_patterns)
     {
-        total_matches += findinterface(out_file, steam_api_contents, patt);
+        total_matches += findinterface(out_file, written, patt, steam_api_contents);
         std::cout << "Searching for '" + patt + "'..." << std::endl;
     }
 
