@@ -2295,6 +2295,21 @@ void save_global_settings(class Local_Storage *local_storage, const char *name, 
     );
 }
 
+Settings_Config_Folders settings_config_folders()
+{
+    load_all_config_settings(); // parse_local_save() reads the merged ini
+
+    Settings_Config_Folders folders{};
+    folders.local = Local_Storage::get_game_settings_path();
+    std::string local_save_folder{};
+    if (parse_local_save(local_save_folder) && local_save_folder.size()) {
+        folders.local_save = local_save_folder + Local_Storage::settings_storage_folder + PATH_SEPARATOR;
+    } else {
+        folders.global = Local_Storage::get_user_appdata_path() + Local_Storage::settings_storage_folder + PATH_SEPARATOR;
+    }
+    return folders;
+}
+
 bool settings_disable_lan_only()
 {
     load_all_config_settings();

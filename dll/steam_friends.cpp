@@ -17,6 +17,7 @@
 
 #include "dll/steam_friends.h"
 #include "dll/dll.h"
+#include "dll/settings_editor.h"
 
 #define SEND_FRIEND_RATE 4.0
 
@@ -176,6 +177,7 @@ Steam_Friends::Steam_Friends(Settings* settings, class Local_Storage* local_stor
     this->network->setCallback(CALLBACK_ID_FRIEND, settings->get_local_steam_id(), &Steam_Friends::steam_friends_callback, this);
     this->network->setCallback(CALLBACK_ID_FRIEND_MESSAGES, settings->get_local_steam_id(), &Steam_Friends::steam_friends_callback, this);
     this->network->setCallback(CALLBACK_ID_USER_STATUS, settings->get_local_steam_id(), &Steam_Friends::steam_friends_callback, this);
+    this->network->setCallback(CALLBACK_ID_SETTINGS_SYNC, settings->get_local_steam_id(), &Steam_Friends::steam_friends_callback, this);
     this->run_every_runcb->add(&Steam_Friends::steam_friends_run_every_runcb, this);
 }
 
@@ -184,6 +186,7 @@ Steam_Friends::~Steam_Friends()
     this->network->rmCallback(CALLBACK_ID_FRIEND, settings->get_local_steam_id(), &Steam_Friends::steam_friends_callback, this);
     this->network->rmCallback(CALLBACK_ID_FRIEND_MESSAGES, settings->get_local_steam_id(), &Steam_Friends::steam_friends_callback, this);
     this->network->rmCallback(CALLBACK_ID_USER_STATUS, settings->get_local_steam_id(), &Steam_Friends::steam_friends_callback, this);
+    this->network->rmCallback(CALLBACK_ID_SETTINGS_SYNC, settings->get_local_steam_id(), &Steam_Friends::steam_friends_callback, this);
 	this->run_every_runcb->remove(&Steam_Friends::steam_friends_run_every_runcb, this);
 }
 
@@ -1461,8 +1464,40 @@ void Steam_Friends::RunCallbacks()
     }
 }
 
+// a friend's overlay asks for our settings to compare them, answered with or without our overlay
+void Steam_Friends::answer_settings_sync(Common_Message *msg)
+{
+    const Settings_Sync &req = msg->settings_sync();
+    if (req.type() != Settings_Sync::REQUEST) return; // responses are handled by the overlay
+
+    uint64 sender = msg->source_id();
+    if (!find_friend((uint64)sender)) return;
+
+    auto now = std::chrono::steady_clock::now();
+    auto last = settings_sync_answered.find(sender);
+    if (last != settings_sync_answered.end() && now - last->second < std::chrono::seconds(2)) return;
+    settings_sync_answered[sender] = now;
+
+    gbe_settings::Editor editor{};
+    Common_Message reply{};
+    reply.set_source_id(settings->get_local_steam_id().ConvertToUint64());
+    reply.set_dest_id(sender);
+    Settings_Sync *sync = new Settings_Sync();
+    sync->set_type(Settings_Sync::RESPONSE);
+    sync->set_request_id(req.request_id());
+    sync->set_snapshot(editor.snapshot(settings->get_local_game_id().AppID()));
+    reply.set_allocated_settings_sync(sync);
+    PRINT_DEBUG("answering settings comparison of %llu", sender);
+    network->sendTo(&reply, true);
+}
+
 void Steam_Friends::Callback(Common_Message *msg)
 {
+    if (msg->has_settings_sync()) {
+        answer_settings_sync(msg);
+        return;
+    }
+
     if (msg->has_low_level()) {
         if (msg->low_level().type() == Low_Level::DISCONNECT) {
             PRINT_DEBUG("Disconnect");
