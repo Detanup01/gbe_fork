@@ -441,6 +441,22 @@ Check the example file in the `steam_settings` folder
 
 ---
 
+## Auto send game/lobby invites:
+---
+
+The configuration file `auto_send_invite.txt` controls who gets invited automatically, with Steam IDs (SteamID64 format), each on a separate line:  
+* Adding an empty file: invites every player of the same game
+* Adding a file with some friends IDs: invites only these players
+
+The invitations are sent:
+* When the game opens Steam's invite dialog (e.g. an "Invite friends" button in the game). With the experimental overlay the overlay still opens afterwards.
+* When you press the key combination `auto_send_invite_hotkey` from `configs.main.ini` (e.g. `ctrl+F8`). This works with and without the overlay, only while the game window has the focus, and only on Windows. Without `auto_send_invite.txt` the hotkey invites every player of the same game.
+
+The game must be in a lobby or have set a `connect` rich presence, otherwise there is nothing to invite to.  
+Check the example file in the `steam_settings` folder  
+
+---
+
 ## Enable non-LAN behavior in `steam_matchmaking_servers`:
 
 By default, match making servers (which handles browsing for matches) will always return LAN servers list whenever the game inquires about the available servers with a specific type (Internet, Friends, LAN, etc...).  
