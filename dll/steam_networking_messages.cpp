@@ -53,7 +53,9 @@ void Steam_Networking_Messages::end_connection(CSteamID steam_id)
 {
     auto conn = connections.find(steam_id);
     if (conn != connections.end()) {
-        conn->second.dead = true;
+        // drop the session with whatever it still had queued: messages the peer sent right before
+        // ending it would otherwise be delivered once we talk to that peer again (stale game data)
+        connections.erase(conn);
     }
 }
 
@@ -217,6 +219,8 @@ int Steam_Networking_Messages::ReceiveMessagesOnChannel( int nLocalChannel, Stea
     int message_counter = 0;
 
     for (auto & conn : connections) {
+        // like steam: messages of an incoming session are held back until the game accepted it (SteamNetworkingMessagesSessionRequest_t)
+        if (!conn.second.accepted) continue;
         auto chan = conn.second.data.find(nLocalChannel);
         if (chan != conn.second.data.end()) {
             while (!chan->second.empty() && message_counter < nMaxMessages) {
