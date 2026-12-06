@@ -485,7 +485,12 @@ bool Steam_Remote_Storage::GetQuota( int32 *pnTotalBytes, int32 *puAvailableByte
 
     uint64 total_bytes = 0;
     uint64 avail_bytes = 0;
-    return GetQuota(&total_bytes, &avail_bytes);
+    bool success = GetQuota(&total_bytes, &avail_bytes);
+
+    if (pnTotalBytes) *pnTotalBytes = static_cast<int32>(total_bytes);
+    if (puAvailableBytes) *puAvailableBytes = static_cast<int32>(avail_bytes);
+
+    return success;
 }
 
 bool Steam_Remote_Storage::IsCloudEnabledForAccount()
