@@ -33,9 +33,9 @@ static void copy_file(const std::string &src_filepath, const std::string &dst_fi
     {
         PRINT_DEBUG("copying file '%s' to '%s'", src_filepath.c_str(), dst_filepath.c_str());
         const auto src_p(std::filesystem::u8path(src_filepath));
-        
+
         if (!common_helpers::file_exist(src_p)) return;
-        
+
         const auto dst_p(std::filesystem::u8path(dst_filepath));
         std::filesystem::create_directories(dst_p.parent_path()); // make the folder tree if needed
         std::filesystem::copy_file(src_p, dst_p, std::filesystem::copy_options::overwrite_existing | std::filesystem::copy_options::copy_symlinks);
@@ -193,7 +193,7 @@ bool Steam_Remote_Storage::FileDelete( const char *pchFile )
     PRINT_DEBUG("'%s'", pchFile);
     std::lock_guard<std::recursive_mutex> lock(global_mutex);
     if (!pchFile || !pchFile[0]) return false;
-    
+
     return local_storage->file_delete(Local_Storage::remote_storage_folder, pchFile);
 }
 
@@ -224,7 +224,7 @@ bool Steam_Remote_Storage::SetSyncPlatforms( const char *pchFile, ERemoteStorage
     PRINT_DEBUG("'%s' %i", pchFile, (int)eRemoteStoragePlatform);
     std::lock_guard<std::recursive_mutex> lock(global_mutex);
     if (!pchFile || !pchFile[0]) return false;
-    
+
     return true;
 }
 
@@ -235,7 +235,7 @@ UGCFileWriteStreamHandle_t Steam_Remote_Storage::FileWriteStreamOpen( const char
     PRINT_DEBUG("'%s'", pchFile);
     std::lock_guard<std::recursive_mutex> lock(global_mutex);
     if (!pchFile || !pchFile[0]) return k_UGCFileStreamHandleInvalid;
-    
+
     static UGCFileWriteStreamHandle_t handle = 0;
     ++handle;
     if (!handle) handle = 1;
@@ -292,7 +292,7 @@ bool Steam_Remote_Storage::FileExists( const char *pchFile )
     PRINT_DEBUG("'%s'", pchFile);
     std::lock_guard<std::recursive_mutex> lock(global_mutex);
     if (!pchFile || !pchFile[0]) return false;
-    
+
     return local_storage->file_exists(Local_Storage::remote_storage_folder, pchFile);
 }
 
@@ -301,7 +301,7 @@ bool Steam_Remote_Storage::FilePersisted( const char *pchFile )
     PRINT_DEBUG("'%s'", pchFile);
     std::lock_guard<std::recursive_mutex> lock(global_mutex);
     if (!pchFile || !pchFile[0]) return false;
-    
+
     return local_storage->file_exists(Local_Storage::remote_storage_folder, pchFile);
 }
 
@@ -310,7 +310,7 @@ int32 Steam_Remote_Storage::GetFileSize( const char *pchFile )
     PRINT_DEBUG("'%s'", pchFile);
     std::lock_guard<std::recursive_mutex> lock(global_mutex);
     if (!pchFile || !pchFile[0]) return 0;
-    
+
     return local_storage->file_size(Local_Storage::remote_storage_folder, pchFile);
 }
 
@@ -319,7 +319,7 @@ int64 Steam_Remote_Storage::GetFileTimestamp( const char *pchFile )
     PRINT_DEBUG("'%s'", pchFile);
     std::lock_guard<std::recursive_mutex> lock(global_mutex);
     if (!pchFile || !pchFile[0]) return 0;
-    
+
     return local_storage->file_timestamp(Local_Storage::remote_storage_folder, pchFile);
 }
 
@@ -327,7 +327,7 @@ ERemoteStoragePlatform Steam_Remote_Storage::GetSyncPlatforms( const char *pchFi
 {
     PRINT_DEBUG("'%s'", pchFile);
     std::lock_guard<std::recursive_mutex> lock(global_mutex);
-    
+
     return k_ERemoteStoragePlatformAll;
 }
 
@@ -337,7 +337,7 @@ int32 Steam_Remote_Storage::GetFileCount()
 {
     PRINT_DEBUG_ENTRY();
     std::lock_guard<std::recursive_mutex> lock(global_mutex);
-    
+
     int32 num = local_storage->count_files(Local_Storage::remote_storage_folder);
     PRINT_DEBUG("count: %i", num);
     return num;
@@ -347,14 +347,14 @@ const char* Steam_Remote_Storage::GetFileNameAndSize( int iFile, int32 *pnFileSi
 {
     PRINT_DEBUG("%i %p", iFile, pnFileSizeInBytes);
     std::lock_guard<std::recursive_mutex> lock(global_mutex);
-    
+
     std::string output_filename{};
     if (local_storage->iterate_file(Local_Storage::remote_storage_folder, iFile, output_filename, pnFileSizeInBytes)) {
         auto &request = requests_GetFileNameAndSize.create(std::chrono::minutes(15), std::move(output_filename));
         PRINT_DEBUG("file '%s', size: %i", request.c_str(), pnFileSizeInBytes ? *pnFileSizeInBytes : 0);
         return request.c_str();
     }
-    
+
     return "";
 }
 
@@ -364,10 +364,21 @@ bool Steam_Remote_Storage::GetQuota( uint64 *pnTotalBytes, uint64 *puAvailableBy
 {
     PRINT_DEBUG_ENTRY();
     std::lock_guard<std::recursive_mutex> lock(global_mutex);
-    
-    uint64 quota = 2 << 26;
-    if (pnTotalBytes) *pnTotalBytes = quota;
-    if (puAvailableBytes) *puAvailableBytes = (quota);
+
+    uint64 total_quota = settings->max_storage_data_quota;
+    if (pnTotalBytes) *pnTotalBytes = total_quota;
+    if (puAvailableBytes) {
+        uint64 used_portion = 0;
+
+        const int num_files = local_storage->count_files(Local_Storage::remote_storage_folder);
+
+        std::string iter_file_name;
+        for (int i = 0; i < num_files; i++)
+            if (local_storage->iterate_file(Local_Storage::remote_storage_folder, i, iter_file_name))
+                used_portion += static_cast<uint64>(local_storage->file_size(Local_Storage::remote_storage_folder, iter_file_name));
+
+        *puAvailableBytes = total_quota - used_portion;
+    }
     return true;
 }
 
@@ -375,18 +386,22 @@ bool Steam_Remote_Storage::GetQuota( int32 *pnTotalBytes, int32 *puAvailableByte
 {
     PRINT_DEBUG_ENTRY();
     std::lock_guard<std::recursive_mutex> lock(global_mutex);
-    
-    int32 quota = 2 << 26;
-    if (pnTotalBytes) *pnTotalBytes = quota;
-    if (puAvailableBytes) *puAvailableBytes = (quota);
-    return true;
+
+    // int32 quota = 2 << 26;
+    // if (pnTotalBytes) *pnTotalBytes = quota;
+    // if (puAvailableBytes) *puAvailableBytes = (quota);
+    // return true;
+
+    uint64 total_bytes = 0;
+    uint64 avail_bytes = 0;
+    return GetQuota(&total_bytes, &avail_bytes);
 }
 
 bool Steam_Remote_Storage::IsCloudEnabledForAccount()
 {
     PRINT_DEBUG_ENTRY();
     std::lock_guard<std::recursive_mutex> lock(global_mutex);
-    
+
     return true;
 }
 
@@ -394,7 +409,7 @@ bool Steam_Remote_Storage::IsCloudEnabledForApp()
 {
     PRINT_DEBUG_ENTRY();
     std::lock_guard<std::recursive_mutex> lock(global_mutex);
-    
+
     return steam_cloud_enabled;
 }
 
@@ -402,7 +417,7 @@ bool Steam_Remote_Storage::IsCloudEnabledThisApp()
 {
     PRINT_DEBUG_ENTRY();
     std::lock_guard<std::recursive_mutex> lock(global_mutex);
-    
+
     return steam_cloud_enabled;
 }
 
@@ -410,7 +425,7 @@ void Steam_Remote_Storage::SetCloudEnabledForApp( bool bEnabled )
 {
     PRINT_DEBUG_ENTRY();
     std::lock_guard<std::recursive_mutex> lock(global_mutex);
-    
+
     steam_cloud_enabled = bEnabled;
 }
 
@@ -418,7 +433,7 @@ bool Steam_Remote_Storage::SetCloudEnabledThisApp( bool bEnabled )
 {
     PRINT_DEBUG_ENTRY();
     std::lock_guard<std::recursive_mutex> lock(global_mutex);
-    
+
     steam_cloud_enabled = bEnabled;
     return true;
 }
@@ -466,7 +481,7 @@ SteamAPICall_t Steam_Remote_Storage::UGCDownload( UGCHandle_t hContent, uint32 u
 
         mod_name.copy(data.m_pchFileName, sizeof(data.m_pchFileName) - 1);
         PRINT_DEBUG("  QueryUGCRequest data.m_pchFileName = '%s'", data.m_pchFileName);
-        
+
         auto [ele_itr, _] = downloaded_files.insert_or_assign(hContent, Downloaded_File::DownloadSource::AfterSendQueryUGCRequest);
         auto &ele = ele_itr->second;
         ele.file = mod_name;
@@ -495,7 +510,7 @@ bool Steam_Remote_Storage::GetUGCDownloadProgress( UGCHandle_t hContent, int32 *
 {
     PRINT_DEBUG_TODO();
     std::lock_guard<std::recursive_mutex> lock(global_mutex);
-    
+
     return false;
 }
 
@@ -503,7 +518,7 @@ bool Steam_Remote_Storage::GetUGCDownloadProgress( UGCHandle_t hContent, uint32 
 {
     PRINT_DEBUG_TODO();
     std::lock_guard<std::recursive_mutex> lock(global_mutex);
-    
+
     return false;
 }
 
@@ -538,12 +553,12 @@ bool Steam_Remote_Storage::GetUGCDetails( UGCHandle_t hContent, AppId_t *pnAppID
 
         return true;
     }
-    
+
     return false;
 }
 
 
-// After download, gets the content of the file.  
+// After download, gets the content of the file.
 // Small files can be read all at once by calling this function with an offset of 0 and cubDataToRead equal to the size of the file.
 // Larger files can be read in chunks to reduce memory usage (since both sides of the IPC client and the game itself must allocate
 // enough memory for each chunk).  Once the last byte is read, the file is implicitly closed and further calls to UGCRead will fail
@@ -553,7 +568,7 @@ int32 Steam_Remote_Storage::UGCRead( UGCHandle_t hContent, void *pvData, int32 c
 {
     PRINT_DEBUG("%llu, %p, %i, %u, %i", hContent, pvData, cubDataToRead, cOffset, eAction);
     std::lock_guard<std::recursive_mutex> lock(global_mutex);
-    
+
     auto f_itr = downloaded_files.find(hContent);
     if (hContent == k_UGCHandleInvalid || (downloaded_files.end() == f_itr) || cubDataToRead < 0) {
         return -1; //TODO: is this the right return value?
@@ -572,7 +587,7 @@ int32 Steam_Remote_Storage::UGCRead( UGCHandle_t hContent, void *pvData, int32 c
         total_size = dwf.total_size;
     }
     break;
-    
+
     case Downloaded_File::DownloadSource::AfterSendQueryUGCRequest:
     case Downloaded_File::DownloadSource::FromUGCDownloadToLocation: {
         PRINT_DEBUG("  source = AfterSendQueryUGCRequest || FromUGCDownloadToLocation [%i]", (int)dwf.get_source());
@@ -591,19 +606,19 @@ int32 Steam_Remote_Storage::UGCRead( UGCHandle_t hContent, void *pvData, int32 c
         } else { // Downloaded_File::DownloadSource::FromUGCDownloadToLocation
             mod_fullpath = dwf.download_to_location_fullpath;
         }
-        
+
         read_data = Local_Storage::get_file_data(mod_fullpath, (char *)pvData, cubDataToRead, cOffset);
         PRINT_DEBUG("  mod file '%s' [%i]", mod_fullpath.c_str(), read_data);
         total_size = dwf.total_size;
     }
     break;
-    
+
     default:
         PRINT_DEBUG("  unhandled download source %i", (int)dwf.get_source());
         return -1; //TODO: is this the right return value?
     break;
     }
-    
+
     PRINT_DEBUG("  read bytes = %i", read_data);
     if (read_data < 0) return -1; //TODO: is this the right return value?
 
@@ -619,7 +634,7 @@ int32 Steam_Remote_Storage::UGCRead( UGCHandle_t hContent, void *pvData, int32 c
 {
     PRINT_DEBUG("old");
     std::lock_guard<std::recursive_mutex> lock(global_mutex);
-    
+
     return UGCRead( hContent, pvData, cubDataToRead, 0);
 }
 
@@ -627,7 +642,7 @@ int32 Steam_Remote_Storage::UGCRead( UGCHandle_t hContent, void *pvData, int32 c
 {
     PRINT_DEBUG("old2");
     std::lock_guard<std::recursive_mutex> lock(global_mutex);
-    
+
     return UGCRead(hContent, pvData, cubDataToRead, cOffset, k_EUGCRead_ContinueReadingUntilFinished);
 }
 
@@ -636,7 +651,7 @@ int32 Steam_Remote_Storage::GetCachedUGCCount()
 {
     PRINT_DEBUG_ENTRY();
     std::lock_guard<std::recursive_mutex> lock(global_mutex);
-    
+
     return 0;
 }
 
@@ -644,21 +659,21 @@ UGCHandle_t Steam_Remote_Storage::GetCachedUGCHandle( int32 iCachedContent )
 {
     PRINT_DEBUG_ENTRY();
     std::lock_guard<std::recursive_mutex> lock(global_mutex);
-    
+
     return k_UGCHandleInvalid;
 }
 
 
 // The following functions are only necessary on the Playstation 3. On PC & Mac, the Steam client will handle these operations for you
 // On Playstation 3, the game controls which files are stored in the cloud, via FilePersist, FileFetch, and FileForget.
-    
+
 #if defined(_PS3) || defined(_SERVER)
 // Connect to Steam and get a list of files in the Cloud - results in a RemoteStorageAppSyncStatusCheck_t callback
 void Steam_Remote_Storage::GetFileListFromServer()
 {
     PRINT_DEBUG_ENTRY();
     std::lock_guard<std::recursive_mutex> lock(global_mutex);
-    
+
 }
 
 // Indicate this file should be downloaded in the next sync
@@ -666,7 +681,7 @@ bool Steam_Remote_Storage::FileFetch( const char *pchFile )
 {
     PRINT_DEBUG_ENTRY();
     std::lock_guard<std::recursive_mutex> lock(global_mutex);
-    
+
     return true;
 }
 
@@ -675,7 +690,7 @@ bool Steam_Remote_Storage::FilePersist( const char *pchFile )
 {
     PRINT_DEBUG_ENTRY();
     std::lock_guard<std::recursive_mutex> lock(global_mutex);
-    
+
     return true;
 }
 
@@ -684,7 +699,7 @@ bool Steam_Remote_Storage::SynchronizeToClient()
 {
     PRINT_DEBUG_ENTRY();
     std::lock_guard<std::recursive_mutex> lock(global_mutex);
-    
+
 }
 
 // Upload any requested files to the Cloud - results in a RemoteStorageAppSyncedServer_t callback
@@ -692,7 +707,7 @@ bool Steam_Remote_Storage::SynchronizeToServer()
 {
     PRINT_DEBUG_ENTRY();
     std::lock_guard<std::recursive_mutex> lock(global_mutex);
-    
+
 }
 
 // Reset any fetch/persist/etc requests
@@ -700,7 +715,7 @@ bool Steam_Remote_Storage::ResetFileRequestState()
 {
     PRINT_DEBUG_ENTRY();
     std::lock_guard<std::recursive_mutex> lock(global_mutex);
-    
+
 }
 
 #endif
@@ -719,7 +734,7 @@ PublishedFileUpdateHandle_t Steam_Remote_Storage::CreatePublishedFileUpdateReque
 {
     PRINT_DEBUG_TODO();
     std::lock_guard<std::recursive_mutex> lock(global_mutex);
-    
+
     return k_PublishedFileUpdateHandleInvalid;
 }
 
@@ -727,7 +742,7 @@ bool Steam_Remote_Storage::UpdatePublishedFileFile( PublishedFileUpdateHandle_t 
 {
     PRINT_DEBUG_TODO();
     std::lock_guard<std::recursive_mutex> lock(global_mutex);
-    
+
     return false;
 }
 
@@ -735,7 +750,7 @@ SteamAPICall_t Steam_Remote_Storage::PublishFile( const char *pchFile, const cha
 {
     PRINT_DEBUG_TODO();
     std::lock_guard<std::recursive_mutex> lock(global_mutex);
-    
+
     return k_uAPICallInvalid;
 }
 
@@ -743,7 +758,7 @@ SteamAPICall_t Steam_Remote_Storage::PublishWorkshopFile( const char *pchFile, c
 {
     PRINT_DEBUG_TODO();
     std::lock_guard<std::recursive_mutex> lock(global_mutex);
-    
+
     return k_uAPICallInvalid;
 }
 
@@ -751,7 +766,7 @@ SteamAPICall_t Steam_Remote_Storage::UpdatePublishedFile( RemoteStorageUpdatePub
 {
     PRINT_DEBUG_TODO();
     std::lock_guard<std::recursive_mutex> lock(global_mutex);
-    
+
     return k_uAPICallInvalid;
 }
 
@@ -759,7 +774,7 @@ bool Steam_Remote_Storage::UpdatePublishedFilePreviewFile( PublishedFileUpdateHa
 {
     PRINT_DEBUG_TODO();
     std::lock_guard<std::recursive_mutex> lock(global_mutex);
-    
+
     return false;
 }
 
@@ -767,7 +782,7 @@ bool Steam_Remote_Storage::UpdatePublishedFileTitle( PublishedFileUpdateHandle_t
 {
     PRINT_DEBUG_TODO();
     std::lock_guard<std::recursive_mutex> lock(global_mutex);
-    
+
     return false;
 }
 
@@ -775,7 +790,7 @@ bool Steam_Remote_Storage::UpdatePublishedFileDescription( PublishedFileUpdateHa
 {
     PRINT_DEBUG_TODO();
     std::lock_guard<std::recursive_mutex> lock(global_mutex);
-    
+
     return false;
 }
 
@@ -783,7 +798,7 @@ bool Steam_Remote_Storage::UpdatePublishedFileVisibility( PublishedFileUpdateHan
 {
     PRINT_DEBUG_TODO();
     std::lock_guard<std::recursive_mutex> lock(global_mutex);
-    
+
     return false;
 }
 
@@ -791,7 +806,7 @@ bool Steam_Remote_Storage::UpdatePublishedFileTags( PublishedFileUpdateHandle_t 
 {
     PRINT_DEBUG_TODO();
     std::lock_guard<std::recursive_mutex> lock(global_mutex);
-    
+
     return false;
 }
 
@@ -800,7 +815,7 @@ SteamAPICall_t Steam_Remote_Storage::CommitPublishedFileUpdate( PublishedFileUpd
 {
     PRINT_DEBUG_TODO();
     std::lock_guard<std::recursive_mutex> lock(global_mutex);
-    
+
     return k_uAPICallInvalid;
 }
 
@@ -815,7 +830,7 @@ SteamAPICall_t Steam_Remote_Storage::GetPublishedFileDetails( PublishedFileId_t 
     // TODO is this implementation correct?
     std::lock_guard<std::recursive_mutex> lock(global_mutex);
     if (unPublishedFileId == k_PublishedFileIdInvalid) return k_uAPICallInvalid;
-    
+
     RemoteStorageGetPublishedFileDetailsResult_t data{};
     data.m_nPublishedFileId = unPublishedFileId;
 
@@ -836,7 +851,7 @@ SteamAPICall_t Steam_Remote_Storage::GetPublishedFileDetails( PublishedFileId_t 
         data.m_rtimeCreated = mod.timeCreated;
         data.m_rtimeUpdated = mod.timeUpdated;
         data.m_ulSteamIDOwner = mod.steamIDOwner;
-        
+
         mod.primaryFileName.copy(data.m_pchFileName, sizeof(data.m_pchFileName) - 1);
         mod.description.copy(data.m_rgchDescription, sizeof(data.m_rgchDescription) - 1);
         mod.tags.copy(data.m_rgchTags, sizeof(data.m_rgchTags) - 1);
@@ -872,7 +887,7 @@ SteamAPICall_t Steam_Remote_Storage::DeletePublishedFile( PublishedFileId_t unPu
 {
     PRINT_DEBUG_TODO();
     std::lock_guard<std::recursive_mutex> lock(global_mutex);
-    
+
     return k_uAPICallInvalid;
 }
 
@@ -1068,7 +1083,7 @@ STEAM_CALL_RESULT( RemoteStorageGetPublishedItemVoteDetailsResult_t )
 SteamAPICall_t Steam_Remote_Storage::GetUserPublishedItemVoteDetails( PublishedFileId_t unPublishedFileId )
 {
     PRINT_DEBUG_ENTRY();
-    
+
     // TODO is this implementation correct?
     std::lock_guard<std::recursive_mutex> lock(global_mutex);
     if (unPublishedFileId == k_PublishedFileIdInvalid) return k_uAPICallInvalid;
@@ -1102,7 +1117,7 @@ SteamAPICall_t Steam_Remote_Storage::EnumerateUserSharedWorkshopFiles( CSteamID 
     data.m_nResultsReturned = 0;
     data.m_nTotalResultCount = 0;
     //data.m_rgPublishedFileId;
-    
+
     auto ret = callback_results->addCallResult(data.k_iCallback, &data, sizeof(data));
     callbacks->addCBResult(data.k_iCallback, &data, sizeof(data));
     return ret;
@@ -1159,7 +1174,7 @@ SteamAPICall_t Steam_Remote_Storage::EnumeratePublishedWorkshopFiles( EWorkshopE
     data.m_eResult = EResult::k_EResultOK;
     data.m_nResultsReturned = 0;
     data.m_nTotalResultCount = 0;
-    
+
     auto ret = callback_results->addCallResult(data.k_iCallback, &data, sizeof(data));
     callbacks->addCBResult(data.k_iCallback, &data, sizeof(data));
     return ret;
@@ -1198,7 +1213,7 @@ SteamAPICall_t Steam_Remote_Storage::UGCDownloadToLocation( UGCHandle_t hContent
         data.m_nSizeInBytes = mod_size;
 
         mod_name.copy(data.m_pchFileName, sizeof(data.m_pchFileName) - 1);
-        
+
         // copy the file
         const auto mod_fullpath = common_helpers::to_absolute(mod_name, mod_base_path);
         copy_file(mod_fullpath, pchLocation);
@@ -1210,7 +1225,7 @@ SteamAPICall_t Steam_Remote_Storage::UGCDownloadToLocation( UGCHandle_t hContent
         ele.total_size = mod_size;
         ele.mod_query_info = query_res.value();
         ele.download_to_location_fullpath = pchLocation;
-        
+
     } else {
         data.m_eResult = k_EResultFileNotFound; //TODO: not sure if this is the right result
     }
@@ -1225,7 +1240,7 @@ int32 Steam_Remote_Storage::GetLocalFileChangeCount()
 {
     PRINT_DEBUG_TODO();
     std::lock_guard<std::recursive_mutex> lock(global_mutex);
-    
+
     return 0;
 }
 
@@ -1233,7 +1248,7 @@ const char* Steam_Remote_Storage::GetLocalFileChange( int iFile, ERemoteStorageL
 {
     PRINT_DEBUG_TODO();
     std::lock_guard<std::recursive_mutex> lock(global_mutex);
-    
+
     return "";
 }
 
@@ -1243,7 +1258,7 @@ bool Steam_Remote_Storage::BeginFileWriteBatch()
 {
     PRINT_DEBUG_ENTRY();
     std::lock_guard<std::recursive_mutex> lock(global_mutex);
-    
+
     return true;
 }
 
@@ -1251,7 +1266,7 @@ bool Steam_Remote_Storage::EndFileWriteBatch()
 {
     PRINT_DEBUG_ENTRY();
     std::lock_guard<std::recursive_mutex> lock(global_mutex);
-    
+
     return true;
 }
 
