@@ -263,6 +263,32 @@ void parse_cloud_save(CSimpleIniA *ini, class Settings *settings_client, class S
 #endif
         ;
 
+    // max quota
+    {
+        const char* cstr_max_quota = ini->GetValue("app::cloud_save::general", "maxquota", NULL, NULL);
+
+        if (cstr_max_quota != NULL) {
+            const uint64 max_quota = std::stoull(cstr_max_quota);
+
+            settings_client->max_storage_data_quota = max_quota;
+            settings_server->max_storage_data_quota = max_quota;
+        }
+
+    }
+
+    // max file count...
+    {
+        const char* cstr_max_file_count = ini->GetValue("app::cloud_save::general", "maxfilecount", NULL, NULL);
+
+        if (cstr_max_file_count != NULL) {
+            const int32 max_file_count = std::stol(cstr_max_file_count);
+
+            settings_client->max_storage_file_count = max_file_count;
+            settings_server->max_storage_file_count = max_file_count;
+        }
+
+    }
+
     bool create_default_dir = ini->GetBoolValue("app::cloud_save::general", "create_default_dir", DEFAULT_CREATE_DEFAULT_DIR);
     if (create_default_dir) {
         auto default_cloud_dir = factory_default_cloud_dir(ini, settings_client, settings_server, local_storage);
