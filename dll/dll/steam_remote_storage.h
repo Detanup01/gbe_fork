@@ -111,6 +111,7 @@ private:
     };
     std::vector<batch_write_operation_t> write_batches;
     bool batch_in_progress = false;
+    uint64 current_batch_total_data;
 
     common_helpers::ForgettableMemory<std::string> requests_GetFileNameAndSize{};
     common_helpers::ForgettableMemory<std::string> requests_GetUGCDetails{};
