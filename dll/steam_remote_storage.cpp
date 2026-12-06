@@ -42,6 +42,69 @@ static void copy_file(const std::string &src_filepath, const std::string &dst_fi
     } catch(...) {}
 }
 
+std::pair<bool, uint64> Steam_Remote_Storage::get_file_current_quota_usage(const char* pchFile) {
+    const bool file_exists = local_storage->file_exists(Local_Storage::remote_storage_folder, pchFile);
+
+    if (file_exists)
+    {
+        const uint64 file_size = static_cast<uint64>(local_storage->file_size(Local_Storage::remote_storage_folder, pchFile));
+        return {file_exists, file_size};
+    }
+
+    return {false, 0};
+}
+
+static bool did_u64add_overflow(const uint64 lhs, const uint64 rhs, const uint64 result) {
+    return result < lhs && result < rhs;
+}
+
+bool Steam_Remote_Storage::would_file_write_surpass_limits(const char* pchFile, uint64 data_length) {
+    const auto [currently_exists, current_size] = this->get_file_current_quota_usage(pchFile);
+
+    // if we are overwriting our preexisting...
+    if (currently_exists) {
+        const uint64 quota_usage_without_current = this->quota_usage - current_size;
+
+        // saturating addition would be nice... but wait that would cause a bug...
+        const uint64 quota_usage_with_new_write = quota_usage_without_current + data_length;
+
+        if (did_u64add_overflow(quota_usage_without_current, data_length, quota_usage_with_new_write)
+            || quota_usage_with_new_write > settings->max_storage_data_quota)
+        {
+            return true;
+        }
+    }
+    else { // file currently does not exist...
+
+        // check to see if we have room for this file!!!
+        const int32 current_file_count = static_cast<int32>(local_storage->count_files(Local_Storage::remote_storage_folder));
+        if (current_file_count == settings->max_storage_file_count)
+            return true;
+
+        const uint64 current_quota_usage = this->quota_usage;
+        const uint64 quota_usage_with_new_file_written = current_quota_usage + data_length;
+
+        if (did_u64add_overflow(current_quota_usage, data_length, quota_usage_with_new_file_written)
+            || quota_usage_with_new_file_written > settings->max_storage_data_quota)
+        {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+void Steam_Remote_Storage::recalculate_quota_usage() {
+    uint64 used_up = 0;
+
+    const int file_count = this->local_storage->count_files(Local_Storage::remote_storage_folder);
+    std::string iter_file_name;
+    for (int i = 0; i < file_count; i++)
+        if (this->local_storage->iterate_file(Local_Storage::remote_storage_folder, i, iter_file_name, NULL))
+            used_up += static_cast<uint64>(this->local_storage->file_size(Local_Storage::remote_storage_folder, iter_file_name));
+
+    this->quota_usage = used_up;
+}
 
 void Steam_Remote_Storage::steam_run_every_runcb(void *object)
 {
@@ -62,6 +125,9 @@ Steam_Remote_Storage::Steam_Remote_Storage(class Settings *settings, class Ugc_R
 
     steam_cloud_enabled = true;
     this->run_every_runcb->add(&Steam_Remote_Storage::steam_run_every_runcb, this);
+
+    // initialize current quota usage... (via recalc)
+    this->recalculate_quota_usage();
 }
 
 Steam_Remote_Storage::~Steam_Remote_Storage()
@@ -86,7 +152,29 @@ bool Steam_Remote_Storage::FileWrite( const char *pchFile, const void *pvData, i
         return false;
     }
 
+    // this is safe because cubData can never be negative thanks to above ^^ conditions
+    if (this->would_file_write_surpass_limits(pchFile, static_cast<uint64>(cubData)))
+        return false;
+
+    if (this->batch_in_progress)
+    {
+        batch_write_operation_t write_op;
+
+        write_op.pchFile = pchFile;
+        write_op.data.resize(cubData);
+        memcpy(write_op.data.data(), pvData, cubData);
+        write_op.data_len = cubData;
+
+        this->write_batches.push_back(std::move(write_op));
+
+        return true;
+    }
+
     int data_stored = local_storage->store_data(Local_Storage::remote_storage_folder, pchFile, (char* )pvData, cubData);
+
+    if (data_stored > 0) // recalc only if needed.
+        this->recalculate_quota_usage();
+
     PRINT_DEBUG("%i, %u", data_stored, data_stored == cubData);
     return data_stored == cubData;
 }
@@ -113,9 +201,23 @@ SteamAPICall_t Steam_Remote_Storage::FileWriteAsync( const char *pchFile, const 
         return k_uAPICallInvalid;
     }
 
-    bool success = local_storage->store_data(Local_Storage::remote_storage_folder, pchFile, (char* )pvData, cubData) == cubData;
+    const bool would_pass_limit = this->would_file_write_surpass_limits(pchFile, static_cast<uint64>(pchFile));
+
     RemoteStorageFileWriteAsyncComplete_t data;
-    data.m_eResult = success ? k_EResultOK : k_EResultFail;
+
+    if (would_pass_limit)
+        data.m_eResult = k_EResultInvalidParam;
+    else {
+        const int data_stored = local_storage->store_data(Local_Storage::remote_storage_folder, pchFile, (char* )pvData, cubData);
+
+        bool success = data_stored == cubData;
+
+        if (data_stored > 0) this->recalculate_quota_usage(); // recalculate only if needed...
+
+        data.m_eResult = success ? k_EResultOK : k_EResultFail;
+    }
+
+
 
     auto ret = callback_results->addCallResult(data.k_iCallback, &data, sizeof(data), 0.01);
     callbacks->addCBResult(data.k_iCallback, &data, sizeof(data), 0.01);
@@ -367,18 +469,7 @@ bool Steam_Remote_Storage::GetQuota( uint64 *pnTotalBytes, uint64 *puAvailableBy
 
     uint64 total_quota = settings->max_storage_data_quota;
     if (pnTotalBytes) *pnTotalBytes = total_quota;
-    if (puAvailableBytes) {
-        uint64 used_portion = 0;
-
-        const int num_files = local_storage->count_files(Local_Storage::remote_storage_folder);
-
-        std::string iter_file_name;
-        for (int i = 0; i < num_files; i++)
-            if (local_storage->iterate_file(Local_Storage::remote_storage_folder, i, iter_file_name))
-                used_portion += static_cast<uint64>(local_storage->file_size(Local_Storage::remote_storage_folder, iter_file_name));
-
-        *puAvailableBytes = total_quota - used_portion;
-    }
+    if (puAvailableBytes) { *puAvailableBytes = (total_quota - this->quota_usage); }
     return true;
 }
 
@@ -1259,6 +1350,9 @@ bool Steam_Remote_Storage::BeginFileWriteBatch()
     PRINT_DEBUG_ENTRY();
     std::lock_guard<std::recursive_mutex> lock(global_mutex);
 
+    if (this->batch_in_progress)
+        return false;
+
     return true;
 }
 
@@ -1266,6 +1360,14 @@ bool Steam_Remote_Storage::EndFileWriteBatch()
 {
     PRINT_DEBUG_ENTRY();
     std::lock_guard<std::recursive_mutex> lock(global_mutex);
+
+    if (!this->batch_in_progress)
+        return false;
+
+    for (const auto& write_op : this->write_batches)
+        this->FileWrite(write_op.pchFile.c_str(), write_op.data.data(), write_op.data_len);
+
+    this->write_batches.clear();
 
     return true;
 }
