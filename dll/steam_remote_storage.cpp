@@ -152,23 +152,42 @@ bool Steam_Remote_Storage::FileWrite( const char *pchFile, const void *pvData, i
         return false;
     }
 
-    // this is safe because cubData can never be negative thanks to above ^^ conditions
-    if (this->would_file_write_surpass_limits(pchFile, static_cast<uint64>(cubData)))
-        return false;
+
 
     if (this->batch_in_progress)
     {
+        // specialty check for batching...
+        // !! ACCUMULATE all previous batch writes total amount being written
+        uint64 total_batched_data_prev_pending = this->current_batch_total_data;
+
+        const uint64 total_batched_data_would_be_pending = total_batched_data_prev_pending + static_cast<uint64>(cubData);
+
+        // safety
+        if (did_u64add_overflow(total_batched_data_prev_pending, static_cast<uint64>(cubData), total_batched_data_would_be_pending))
+            return false;
+
+        // now check to make sure we can queue up this batch operation...
+        if (this->would_file_write_surpass_limits(pchFile, total_batched_data_would_be_pending))
+            return false;
+
         batch_write_operation_t write_op;
 
         write_op.pchFile = pchFile;
         write_op.data.resize(cubData);
         memcpy(write_op.data.data(), pvData, cubData);
-        write_op.data_len = cubData;
+        write_op.data_len = static_cast<uint32>(cubData);
 
         this->write_batches.push_back(std::move(write_op));
 
+        // update how much data we are batching in total...
+        this->current_batch_total_data = total_batched_data_would_be_pending;
+
         return true;
     }
+
+    // this is safe because cubData can never be negative thanks to above ^^ conditions
+    if (this->would_file_write_surpass_limits(pchFile, static_cast<uint64>(cubData)))
+        return false;
 
     int data_stored = local_storage->store_data(Local_Storage::remote_storage_folder, pchFile, (char* )pvData, cubData);
 
@@ -1358,6 +1377,7 @@ bool Steam_Remote_Storage::BeginFileWriteBatch()
     if (this->batch_in_progress)
         return false;
 
+    this->current_batch_total_data = 0;
     return true;
 }
 
@@ -1373,6 +1393,7 @@ bool Steam_Remote_Storage::EndFileWriteBatch()
         this->FileWrite(write_op.pchFile.c_str(), write_op.data.data(), write_op.data_len);
 
     this->write_batches.clear();
+    this->current_batch_total_data = false;
 
     return true;
 }
