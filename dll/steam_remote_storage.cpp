@@ -201,7 +201,7 @@ SteamAPICall_t Steam_Remote_Storage::FileWriteAsync( const char *pchFile, const 
         return k_uAPICallInvalid;
     }
 
-    const bool would_pass_limit = this->would_file_write_surpass_limits(pchFile, static_cast<uint64>(pchFile));
+    const bool would_pass_limit = this->would_file_write_surpass_limits(pchFile, static_cast<uint64>(cubData));
 
     RemoteStorageFileWriteAsyncComplete_t data;
 
