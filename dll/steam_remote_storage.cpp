@@ -1375,8 +1375,11 @@ bool Steam_Remote_Storage::BeginFileWriteBatch()
     std::lock_guard<std::recursive_mutex> lock(global_mutex);
 
     if (this->batch_in_progress)
-        return false;
+        return false; // batch already in progress
 
+    // begin batch
+    this->write_batches.clear();
+    this->batch_in_progress = true;
     this->current_batch_total_data = 0;
     return true;
 }
@@ -1387,13 +1390,15 @@ bool Steam_Remote_Storage::EndFileWriteBatch()
     std::lock_guard<std::recursive_mutex> lock(global_mutex);
 
     if (!this->batch_in_progress)
-        return false;
+        return false; // no batch in progress currently
 
     for (const auto& write_op : this->write_batches)
         this->FileWrite(write_op.pchFile.c_str(), write_op.data.data(), write_op.data_len);
 
+    // end batch
     this->write_batches.clear();
-    this->current_batch_total_data = false;
+    this->current_batch_total_data = 0;
+    this->batch_in_progress = true;
 
     return true;
 }
