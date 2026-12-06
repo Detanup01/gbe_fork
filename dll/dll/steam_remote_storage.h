@@ -60,7 +60,7 @@ public:
 
     // *** used when source = FromUGCDownloadToLocation only
     std::string download_to_location_fullpath{};
-    
+
 };
 
 class Steam_Remote_Storage :
@@ -93,8 +93,24 @@ private:
     std::vector<struct Stream_Write> stream_writes{};
     std::map<UGCHandle_t, std::string> shared_files{};
     std::map<UGCHandle_t, struct Downloaded_File> downloaded_files{};
-    
+
     bool steam_cloud_enabled = true;
+
+    uint64 quota_usage; // initialized in ctor
+
+    // pair(does_currently_exist_on_disk_already, current_size_of_file_if_exists_otherwise_zero)
+    std::pair<bool, uint64> get_file_current_quota_usage(const char* pchFile);
+    bool would_file_write_surpass_limits(const char* pchFile, uint64 data_length);
+    void recalculate_quota_usage();
+
+    // file write batching...
+    struct batch_write_operation_t {
+        std::string pchFile;
+        std::vector<uint8> data;
+        uint32 data_len;
+    };
+    std::vector<batch_write_operation_t> write_batches;
+    bool batch_in_progress = false;
 
     common_helpers::ForgettableMemory<std::string> requests_GetFileNameAndSize{};
     common_helpers::ForgettableMemory<std::string> requests_GetUGCDetails{};
@@ -204,7 +220,7 @@ public:
     bool GetUGCDetails( UGCHandle_t hContent, AppId_t *pnAppID, STEAM_OUT_STRING() char **ppchName, int32 *pnFileSizeInBytes, STEAM_OUT_STRUCT() CSteamID *pSteamIDOwner );
 
 
-    // After download, gets the content of the file.  
+    // After download, gets the content of the file.
     // Small files can be read all at once by calling this function with an offset of 0 and cubDataToRead equal to the size of the file.
     // Larger files can be read in chunks to reduce memory usage (since both sides of the IPC client and the game itself must allocate
     // enough memory for each chunk).  Once the last byte is read, the file is implicitly closed and further calls to UGCRead will fail
@@ -224,7 +240,7 @@ public:
 
     // The following functions are only necessary on the Playstation 3. On PC & Mac, the Steam client will handle these operations for you
     // On Playstation 3, the game controls which files are stored in the cloud, via FilePersist, FileFetch, and FileForget.
-        
+
     #if defined(_PS3) || defined(_SERVER)
     // Connect to Steam and get a list of files in the Cloud - results in a RemoteStorageAppSyncStatusCheck_t callback
     void GetFileListFromServer();
