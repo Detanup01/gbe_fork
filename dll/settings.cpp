@@ -417,6 +417,7 @@ std::map<std::string, Stat_config>::const_iterator Settings::setStatDefiniton(co
 
 int Settings::add_image(const std::string &data, uint32 width, uint32 height)
 {
+    std::lock_guard lock(images_mutex);
     auto previous_it = std::find_if(images.begin(), images.end(), [&](const std::pair<const size_t, Image_Data> &item) {
         return item.second.data == data
             && item.second.height == height
@@ -443,6 +444,7 @@ Image_Data* Settings::get_image(int handle)
         return nullptr;
     }
     
+    std::lock_guard lock(images_mutex);
     auto image_it = images.find(handle);
     if (images.end() == image_it) {
         return nullptr;

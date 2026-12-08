@@ -240,6 +240,9 @@ private:
     std::map<std::string, Leaderboard_config> leaderboards{};
     std::map<std::string, Stat_config> stats{};
 
+    // add_image() runs on game threads, get_image() also on the overlay render thread;
+    // entries are never erased, so a returned pointer stays valid after the lock is released
+    std::mutex images_mutex{};
     std::map<size_t, struct Image_Data> images{};
 
     //supported languages

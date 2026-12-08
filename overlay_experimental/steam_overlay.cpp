@@ -2435,6 +2435,11 @@ void Steam_Overlay::load_next_ach_icon()
     // this function only works when icons pagination is active, request-based loading is not supported too (pagination=0)
     if (!settings->overlay_upload_achs_icons_to_gpu || settings->paginated_achievements_icons <= 0 || achievements.empty()) return;
 
+    // try_load_ach_icon() gives up when global_mutex is busy, check it here first so this icon is retried next frame
+    // instead of being skipped until the next round (the mutex is recursive, the inner try_lock then succeeds)
+    std::unique_lock<std::recursive_mutex> lock(global_mutex, std::try_to_lock);
+    if (!lock.owns_lock()) return;
+
     size_t linear_idx = last_loaded_ach_icon / 2; // 2 icons per achievement, 1 achieved, 1 unachieved
     if (linear_idx >= achievements.size()) {
         last_loaded_ach_icon = 0;
