@@ -57,8 +57,9 @@ enum Type : uint8_t {
     // relay -> client: u64 cookie, answer to a REGISTER without a valid cookie, the client registers again with it
     CHALLENGE = 10,
     // client -> client (direct or inside RELAY), when the players share a key (relay_room_key or relay_password):
-    // u64 src_primary_id, u32 src_session, u64 counter, then ChaCha20-Poly1305 of (u8 inner type KCP/UNRELIABLE,
-    // inner payload) with a 16 byte tag; the key is per sender and session, see dll/relay_client.cpp
+    // u64 src_primary_id, u32 src_session, u64 counter, then ChaCha20-Poly1305 of (u8 inner type KCP/UNRELIABLE/
+    // PUNCH/PUNCH_ACK, inner payload) with a 16 byte tag; the key is per sender and session, see dll/relay_client.cpp.
+    // With a key, plain KCP/UNRELIABLE/PUNCH/PUNCH_ACK packets are ignored
     SEALED = 11,
 };
 

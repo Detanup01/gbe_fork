@@ -117,6 +117,7 @@ private:
     std::vector<char> data_packet(relay_proto::Type type, const char *data, size_t len);
     void send_to_peer(Peer &peer, const std::vector<char> &pkt);
     bool open_sealed(Peer &peer, relay_proto::Reader &r, std::string &plain);
+    void handle_punch(Peer &peer, relay_proto::Type type, const Endpoint &from);
     void handle_peer_data(Peer &peer, relay_proto::Type type, const char *data, size_t len, const Endpoint &from, bool via_relay);
 
     static int kcp_output(const char *buf, int len, IKCPCB *kcp, void *user);

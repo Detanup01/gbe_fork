@@ -403,6 +403,12 @@ void Relay_Client::send_punch(Peer &peer, relay_proto::Type type, const Endpoint
 {
     if (!to.valid() || ids.empty()) return;
 
+    // with a key the punch is sealed like the data, so nobody without it can point our direct traffic elsewhere
+    if (encrypted()) {
+        const auto pkt = data_packet(type, nullptr, 0);
+        send_fn(to, pkt.data(), pkt.size());
+        return;
+    }
     Writer w(type);
     w.u64(ids[0]).u32(session);
     send_fn(to, w.data().data(), w.data().size());
@@ -478,10 +484,8 @@ void Relay_Client::handle_peer_packet(const char *data, size_t len, const Endpoi
     case relay_proto::PUNCH:
     case relay_proto::PUNCH_ACK: {
         uint32_t peer_session = r.u32();
-        if (via_relay || !r.good() || peer_session != peer->entry.session) return;
-        mark_direct(*peer, from);
-        peer->last_rx = clock_type::now();
-        if (type == relay_proto::PUNCH) send_punch(*peer, relay_proto::PUNCH_ACK, from);
+        if (encrypted() || via_relay || !r.good() || peer_session != peer->entry.session) return;
+        handle_punch(*peer, type, from);
         break;
     }
 
@@ -496,12 +500,22 @@ void Relay_Client::handle_peer_packet(const char *data, size_t len, const Endpoi
         if (!open_sealed(*peer, r, plain)) return;
         const relay_proto::Type inner = (relay_proto::Type)(uint8_t)plain[0];
         if (inner == relay_proto::KCP || inner == relay_proto::UNRELIABLE) handle_peer_data(*peer, inner, plain.data() + 1, plain.size() - 1, from, via_relay);
+        // open_sealed() checked the session, and the replay window stops a recorded punch sent from another address
+        else if ((inner == relay_proto::PUNCH || inner == relay_proto::PUNCH_ACK) && !via_relay) handle_punch(*peer, inner, from);
         break;
     }
 
     default:
         break;
     }
+}
+
+// only a punch with the peer's session (sealed when there is a key) can set the direct address
+void Relay_Client::handle_punch(Peer &peer, relay_proto::Type type, const Endpoint &from)
+{
+    mark_direct(peer, from);
+    peer.last_rx = clock_type::now();
+    if (type == relay_proto::PUNCH) send_punch(peer, relay_proto::PUNCH_ACK, from);
 }
 
 void Relay_Client::handle_peer_data(Peer &peer, relay_proto::Type type, const char *data, size_t len, const Endpoint &from, bool via_relay)

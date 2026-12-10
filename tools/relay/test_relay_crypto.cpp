@@ -129,6 +129,7 @@ struct Pair {
     World w{};
     Endpoint ea = ep(0x0A000001, 1000), eb = ep(0x0A000002, 2000);
     std::unique_ptr<Relay_Client> a{}, b{};
+    uint32_t sa = 0, sb = 0;
 
     Pair(const std::string &key_a, const std::string &key_b, const std::string &password = "")
     {
@@ -140,7 +141,8 @@ struct Pair {
         b->set_ids({ 2 });
         a->set_server(SERVER);
         b->set_server(SERVER);
-        const uint32_t sa = session_of(w, ea), sb = session_of(w, eb);
+        sa = session_of(w, ea);
+        sb = session_of(w, eb);
         CHECK(sa && sb);
         w.wire.clear();
         w.join({ { 1, a.get() }, { 2, b.get() } }, { { 1, sa }, { 2, sb } });
@@ -223,6 +225,39 @@ static void test_encrypted(bool force_relay)
     }
     p.w.filter = {};
     CHECK(p.to_b("still works", false).size() == 1);
+
+    // someone who knows ids and sessions (the relay, or anyone on the way) tries to take over the direct path:
+    // a plain punch, and a recorded sealed punch of b sent again from another address
+    const Endpoint evil = ep(0x0B000001, 666);
+    relay_proto::Writer forged(relay_proto::PUNCH);
+    forged.u64(2).u32(p.sb);
+    std::vector<char> recorded{};
+    for (auto &pk : p.w.seen) {
+        relay_proto::Reader r(pk.data.data(), pk.data.size());
+        if (pk.from == p.eb && pk.to == p.ea && r.good() && r.type() == relay_proto::SEALED && pk.data.size() == 5 + 8 + 4 + 8 + 1 + 16) recorded = pk.data;
+    }
+    CHECK(force_relay || recorded.size()); // no direct punches when forced through the relay
+    p.a->handle_packet(forged.data().data(), forged.data().size(), evil);
+    if (recorded.size()) p.a->handle_packet(recorded.data(), recorded.size(), evil);
+    p.w.pump();
+    for (auto &pk : p.w.wire) CHECK(pk.to != evil);
+    auto msgs = p.to_b(SECRET, false);
+    CHECK(msgs.size() == 1);
+    for (auto &pk : p.w.seen) CHECK(pk.to != evil); // nothing was sent to the attacker
+}
+
+// without a key a forged punch does redirect, that is what the sealed punches prevent
+static void test_plain_punch_is_open()
+{
+    _putenv_s("GBE_RELAY_FORCE_RELAY", "0");
+    Pair p("", "");
+    p.w.run(300);
+    const Endpoint evil = ep(0x0B000001, 666);
+    relay_proto::Writer forged(relay_proto::PUNCH);
+    forged.u64(2).u32(p.sb);
+    p.a->handle_packet(forged.data().data(), forged.data().size(), evil);
+    p.w.pump();
+    CHECK(p.to_b(SECRET, false).empty());
 }
 
 static void test_mismatch()
@@ -256,6 +291,7 @@ int main()
     test_encrypted(false);
     test_encrypted(true);
     test_mismatch();
+    test_plain_punch_is_open();
     std::cout << "OK\n";
     return 0;
 }
