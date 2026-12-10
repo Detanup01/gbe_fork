@@ -69,14 +69,14 @@ struct Mod_entry {
 
     // collection details
     uint32 numChildren{}; // TODO
-    
+
 private:
     UGCHandle_t generate_file_handle() {
         static UGCHandle_t val = 0;
 
         ++val;
         if (val == 0 || val == k_UGCHandleInvalid) val = 1;
-        
+
         return val;
     }
 
@@ -135,7 +135,7 @@ struct Overlay_Appearance {
     float font_size_ach_title = 0.0f;
     float font_size_ach_desc = 0.0f;
     bool font_ach_title_bold = false;
-    
+
     float icon_size = 64.0f;
 
     float font_glyph_extra_spacing_x = 1.0f;
@@ -149,7 +149,7 @@ struct Overlay_Appearance {
     float notification_rounding = 10.0f; // corners roundness for all notifications
     float notification_margin_x = 5.0f; // horizontal margin
     float notification_margin_y = 5.0f; // vertical margin
-    
+
     uint32 notification_animation = 350; // sliding animation duration (millisec)
     uint32 notification_duration_progress = 6000; // achievement progress indication duration (millisec)
     uint32 notification_duration_achievement = 7000; // achievement unlocked duration (millisec)
@@ -164,7 +164,7 @@ struct Overlay_Appearance {
     bool unlocked_expanded = true;
     bool locked_expanded = false;
     bool show_playtime_in_user_info = false;
-    
+
     float background_r = 0.12f;
     float background_g = 0.11f;
     float background_b = 0.11f;
@@ -209,7 +209,7 @@ struct Branch_Info {
     EBetaBranchFlags flags = EBetaBranchFlags::k_EBetaBranch_None;
     uint32 build_id = 10; // not sure if 0 as an initial value is a good idea
     uint32 time_updated_epoch = (uint32)std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
-    
+
     // may be changed by the game, I assume only 1 branch should be active
     // added in sdk 1.60 and currently unused
     bool active = false;
@@ -229,7 +229,7 @@ private:
 
     bool unlockAllDLCs = true;
     std::vector<struct DLC_entry> DLCs{};
-    
+
     //installed app ids, Steam_Apps::BIsAppInstalled()
     bool assume_any_app_installed = true;
     std::set<AppId_t> installed_app_ids{};
@@ -257,7 +257,7 @@ public:
     // Alt steamId for Denuvo / AccountId protected saves.
     CSteamID alt_steamid{};
     uint32 alt_steamid_count = 0;
-    
+
     // Custom encrypted app ticket for Denuvo games.
     std::vector<uint8_t> customEncryptedAppTicket{};
 
@@ -283,7 +283,7 @@ public:
     //steamhttp external download support
     bool download_steamhttp_requests = false;
     bool force_steamhttp_success = false;
-    
+
     // use new app_ticket auth instead of old one
     bool enable_new_app_ticket = true;
     // can use GC token for generation
@@ -330,7 +330,7 @@ public:
     std::set<uint64> subscribed_groups{};
     std::vector<Group_Clans> subscribed_groups_clans{};
 
-    // get the alpha-2 code from: https://www.iban.com/country-codes 
+    // get the alpha-2 code from: https://www.iban.com/country-codes
     std::string ip_country = "US";
 
     // branches info
@@ -427,6 +427,10 @@ public:
     // steam proton flag
     bool is_under_proton = false;
 
+    // storage limits
+    uint64 max_storage_data_quota = 134217728;
+    int32 max_storage_file_count = 1000;
+
 
 #ifdef LOBBY_CONNECT
     static constexpr const bool is_lobby_connect = true;
@@ -440,7 +444,7 @@ public:
 
     CSteamID get_local_steam_id();
     CGameID get_local_game_id();
-    
+
     CSteamID get_current_steam_id();
 
     const char *get_local_name();
