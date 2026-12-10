@@ -7706,4 +7706,582 @@ const char translationPlaytimeDisplay[TRANSLATION_NUMBER_OF_LANGUAGES][TRANSLATI
 };
 
 
+
+const char translationInviteSent[TRANSLATION_NUMBER_OF_LANGUAGES][TRANSLATION_BUFFER_SIZE] = {
+	// 0 - English
+  u8"Invitation sent to %s",
+
+	// 1 - Arabic
+  u8"Invitation sent to %s",
+
+	// 2 - Bulgarian
+  u8"Invitation sent to %s",
+
+	// 3 - Simplified Chinese
+  u8"Invitation sent to %s",
+
+	// 4 - Traditional Chinese
+  u8"Invitation sent to %s",
+
+	// 5 - Czech
+  u8"Invitation sent to %s",
+
+	// 6 - Danish
+  u8"Invitation sent to %s",
+
+	// 7 - Dutch
+  u8"Invitation sent to %s",
+
+	// 8 - Finnish
+  u8"Invitation sent to %s",
+
+	// 9 - French
+  u8"Invitation sent to %s",
+
+	// 10 - German
+  u8"Einladung an %s gesendet",
+
+	// 11 - Greek
+  u8"Invitation sent to %s",
+
+	// 12 - Hungarian
+  u8"Invitation sent to %s",
+
+	// 13 - Italian
+  u8"Invitation sent to %s",
+
+	// 14 - Japanese
+  u8"Invitation sent to %s",
+
+	// 15 - Korean
+  u8"Invitation sent to %s",
+
+	// 16 - Norwegian
+  u8"Invitation sent to %s",
+
+	// 17 - Polish
+  u8"Invitation sent to %s",
+
+	// 18 - Portuguese
+  u8"Invitation sent to %s",
+
+	// 19 - Brazilian Portuguese
+  u8"Invitation sent to %s",
+
+	// 20 - Romanian
+  u8"Invitation sent to %s",
+
+	// 21 - Russian
+  u8"Invitation sent to %s",
+
+	// 22 - Spanish
+  u8"Invitation sent to %s",
+
+	// 23 - Latin American
+  u8"Invitation sent to %s",
+
+	// 24 - Swedish
+  u8"Invitation sent to %s",
+
+	// 25 - Thai
+  u8"Invitation sent to %s",
+
+	// 26 - Turkish
+  u8"Invitation sent to %s",
+
+	// 27 - Ukrainian
+  u8"Invitation sent to %s",
+
+	// 28 - Vietnamese
+  u8"Invitation sent to %s",
+
+	// 29 - Croatian
+  u8"Invitation sent to %s",
+
+	// 30 - Indonesian
+  u8"Invitation sent to %s",
+
+};
+
+const char translationHistoryInviteSent[TRANSLATION_NUMBER_OF_LANGUAGES][TRANSLATION_BUFFER_SIZE] = {
+	// 0 - English
+  u8"Invite sent",
+
+	// 1 - Arabic
+  u8"Invite sent",
+
+	// 2 - Bulgarian
+  u8"Invite sent",
+
+	// 3 - Simplified Chinese
+  u8"Invite sent",
+
+	// 4 - Traditional Chinese
+  u8"Invite sent",
+
+	// 5 - Czech
+  u8"Invite sent",
+
+	// 6 - Danish
+  u8"Invite sent",
+
+	// 7 - Dutch
+  u8"Invite sent",
+
+	// 8 - Finnish
+  u8"Invite sent",
+
+	// 9 - French
+  u8"Invite sent",
+
+	// 10 - German
+  u8"Einladung gesendet",
+
+	// 11 - Greek
+  u8"Invite sent",
+
+	// 12 - Hungarian
+  u8"Invite sent",
+
+	// 13 - Italian
+  u8"Invite sent",
+
+	// 14 - Japanese
+  u8"Invite sent",
+
+	// 15 - Korean
+  u8"Invite sent",
+
+	// 16 - Norwegian
+  u8"Invite sent",
+
+	// 17 - Polish
+  u8"Invite sent",
+
+	// 18 - Portuguese
+  u8"Invite sent",
+
+	// 19 - Brazilian Portuguese
+  u8"Invite sent",
+
+	// 20 - Romanian
+  u8"Invite sent",
+
+	// 21 - Russian
+  u8"Invite sent",
+
+	// 22 - Spanish
+  u8"Invite sent",
+
+	// 23 - Latin American
+  u8"Invite sent",
+
+	// 24 - Swedish
+  u8"Invite sent",
+
+	// 25 - Thai
+  u8"Invite sent",
+
+	// 26 - Turkish
+  u8"Invite sent",
+
+	// 27 - Ukrainian
+  u8"Invite sent",
+
+	// 28 - Vietnamese
+  u8"Invite sent",
+
+	// 29 - Croatian
+  u8"Invite sent",
+
+	// 30 - Indonesian
+  u8"Invite sent",
+
+};
+
+const char translationInviteLists[TRANSLATION_NUMBER_OF_LANGUAGES][TRANSLATION_BUFFER_SIZE] = {
+	// 0 - English
+  u8"Invite lists",
+
+	// 1 - Arabic
+  u8"Invite lists",
+
+	// 2 - Bulgarian
+  u8"Invite lists",
+
+	// 3 - Simplified Chinese
+  u8"Invite lists",
+
+	// 4 - Traditional Chinese
+  u8"Invite lists",
+
+	// 5 - Czech
+  u8"Invite lists",
+
+	// 6 - Danish
+  u8"Invite lists",
+
+	// 7 - Dutch
+  u8"Invite lists",
+
+	// 8 - Finnish
+  u8"Invite lists",
+
+	// 9 - French
+  u8"Invite lists",
+
+	// 10 - German
+  u8"Einladungslisten",
+
+	// 11 - Greek
+  u8"Invite lists",
+
+	// 12 - Hungarian
+  u8"Invite lists",
+
+	// 13 - Italian
+  u8"Invite lists",
+
+	// 14 - Japanese
+  u8"Invite lists",
+
+	// 15 - Korean
+  u8"Invite lists",
+
+	// 16 - Norwegian
+  u8"Invite lists",
+
+	// 17 - Polish
+  u8"Invite lists",
+
+	// 18 - Portuguese
+  u8"Invite lists",
+
+	// 19 - Brazilian Portuguese
+  u8"Invite lists",
+
+	// 20 - Romanian
+  u8"Invite lists",
+
+	// 21 - Russian
+  u8"Invite lists",
+
+	// 22 - Spanish
+  u8"Invite lists",
+
+	// 23 - Latin American
+  u8"Invite lists",
+
+	// 24 - Swedish
+  u8"Invite lists",
+
+	// 25 - Thai
+  u8"Invite lists",
+
+	// 26 - Turkish
+  u8"Invite lists",
+
+	// 27 - Ukrainian
+  u8"Invite lists",
+
+	// 28 - Vietnamese
+  u8"Invite lists",
+
+	// 29 - Croatian
+  u8"Invite lists",
+
+	// 30 - Indonesian
+  u8"Invite lists",
+
+};
+
+const char translationAutoAcceptInvites[TRANSLATION_NUMBER_OF_LANGUAGES][TRANSLATION_BUFFER_SIZE] = {
+	// 0 - English
+  u8"Auto accept invites",
+
+	// 1 - Arabic
+  u8"Auto accept invites",
+
+	// 2 - Bulgarian
+  u8"Auto accept invites",
+
+	// 3 - Simplified Chinese
+  u8"Auto accept invites",
+
+	// 4 - Traditional Chinese
+  u8"Auto accept invites",
+
+	// 5 - Czech
+  u8"Auto accept invites",
+
+	// 6 - Danish
+  u8"Auto accept invites",
+
+	// 7 - Dutch
+  u8"Auto accept invites",
+
+	// 8 - Finnish
+  u8"Auto accept invites",
+
+	// 9 - French
+  u8"Auto accept invites",
+
+	// 10 - German
+  u8"Einladungen automatisch annehmen",
+
+	// 11 - Greek
+  u8"Auto accept invites",
+
+	// 12 - Hungarian
+  u8"Auto accept invites",
+
+	// 13 - Italian
+  u8"Auto accept invites",
+
+	// 14 - Japanese
+  u8"Auto accept invites",
+
+	// 15 - Korean
+  u8"Auto accept invites",
+
+	// 16 - Norwegian
+  u8"Auto accept invites",
+
+	// 17 - Polish
+  u8"Auto accept invites",
+
+	// 18 - Portuguese
+  u8"Auto accept invites",
+
+	// 19 - Brazilian Portuguese
+  u8"Auto accept invites",
+
+	// 20 - Romanian
+  u8"Auto accept invites",
+
+	// 21 - Russian
+  u8"Auto accept invites",
+
+	// 22 - Spanish
+  u8"Auto accept invites",
+
+	// 23 - Latin American
+  u8"Auto accept invites",
+
+	// 24 - Swedish
+  u8"Auto accept invites",
+
+	// 25 - Thai
+  u8"Auto accept invites",
+
+	// 26 - Turkish
+  u8"Auto accept invites",
+
+	// 27 - Ukrainian
+  u8"Auto accept invites",
+
+	// 28 - Vietnamese
+  u8"Auto accept invites",
+
+	// 29 - Croatian
+  u8"Auto accept invites",
+
+	// 30 - Indonesian
+  u8"Auto accept invites",
+
+};
+
+const char translationAutoSendInvites[TRANSLATION_NUMBER_OF_LANGUAGES][TRANSLATION_BUFFER_SIZE] = {
+	// 0 - English
+  u8"Auto send invites",
+
+	// 1 - Arabic
+  u8"Auto send invites",
+
+	// 2 - Bulgarian
+  u8"Auto send invites",
+
+	// 3 - Simplified Chinese
+  u8"Auto send invites",
+
+	// 4 - Traditional Chinese
+  u8"Auto send invites",
+
+	// 5 - Czech
+  u8"Auto send invites",
+
+	// 6 - Danish
+  u8"Auto send invites",
+
+	// 7 - Dutch
+  u8"Auto send invites",
+
+	// 8 - Finnish
+  u8"Auto send invites",
+
+	// 9 - French
+  u8"Auto send invites",
+
+	// 10 - German
+  u8"Einladungen automatisch senden",
+
+	// 11 - Greek
+  u8"Auto send invites",
+
+	// 12 - Hungarian
+  u8"Auto send invites",
+
+	// 13 - Italian
+  u8"Auto send invites",
+
+	// 14 - Japanese
+  u8"Auto send invites",
+
+	// 15 - Korean
+  u8"Auto send invites",
+
+	// 16 - Norwegian
+  u8"Auto send invites",
+
+	// 17 - Polish
+  u8"Auto send invites",
+
+	// 18 - Portuguese
+  u8"Auto send invites",
+
+	// 19 - Brazilian Portuguese
+  u8"Auto send invites",
+
+	// 20 - Romanian
+  u8"Auto send invites",
+
+	// 21 - Russian
+  u8"Auto send invites",
+
+	// 22 - Spanish
+  u8"Auto send invites",
+
+	// 23 - Latin American
+  u8"Auto send invites",
+
+	// 24 - Swedish
+  u8"Auto send invites",
+
+	// 25 - Thai
+  u8"Auto send invites",
+
+	// 26 - Turkish
+  u8"Auto send invites",
+
+	// 27 - Ukrainian
+  u8"Auto send invites",
+
+	// 28 - Vietnamese
+  u8"Auto send invites",
+
+	// 29 - Croatian
+  u8"Auto send invites",
+
+	// 30 - Indonesian
+  u8"Auto send invites",
+
+};
+
+const char translationInviteListEveryone[TRANSLATION_NUMBER_OF_LANGUAGES][TRANSLATION_BUFFER_SIZE] = {
+	// 0 - English
+  u8"%s is empty, this applies to everyone",
+
+	// 1 - Arabic
+  u8"%s is empty, this applies to everyone",
+
+	// 2 - Bulgarian
+  u8"%s is empty, this applies to everyone",
+
+	// 3 - Simplified Chinese
+  u8"%s is empty, this applies to everyone",
+
+	// 4 - Traditional Chinese
+  u8"%s is empty, this applies to everyone",
+
+	// 5 - Czech
+  u8"%s is empty, this applies to everyone",
+
+	// 6 - Danish
+  u8"%s is empty, this applies to everyone",
+
+	// 7 - Dutch
+  u8"%s is empty, this applies to everyone",
+
+	// 8 - Finnish
+  u8"%s is empty, this applies to everyone",
+
+	// 9 - French
+  u8"%s is empty, this applies to everyone",
+
+	// 10 - German
+  u8"%s ist leer, das gilt für alle",
+
+	// 11 - Greek
+  u8"%s is empty, this applies to everyone",
+
+	// 12 - Hungarian
+  u8"%s is empty, this applies to everyone",
+
+	// 13 - Italian
+  u8"%s is empty, this applies to everyone",
+
+	// 14 - Japanese
+  u8"%s is empty, this applies to everyone",
+
+	// 15 - Korean
+  u8"%s is empty, this applies to everyone",
+
+	// 16 - Norwegian
+  u8"%s is empty, this applies to everyone",
+
+	// 17 - Polish
+  u8"%s is empty, this applies to everyone",
+
+	// 18 - Portuguese
+  u8"%s is empty, this applies to everyone",
+
+	// 19 - Brazilian Portuguese
+  u8"%s is empty, this applies to everyone",
+
+	// 20 - Romanian
+  u8"%s is empty, this applies to everyone",
+
+	// 21 - Russian
+  u8"%s is empty, this applies to everyone",
+
+	// 22 - Spanish
+  u8"%s is empty, this applies to everyone",
+
+	// 23 - Latin American
+  u8"%s is empty, this applies to everyone",
+
+	// 24 - Swedish
+  u8"%s is empty, this applies to everyone",
+
+	// 25 - Thai
+  u8"%s is empty, this applies to everyone",
+
+	// 26 - Turkish
+  u8"%s is empty, this applies to everyone",
+
+	// 27 - Ukrainian
+  u8"%s is empty, this applies to everyone",
+
+	// 28 - Vietnamese
+  u8"%s is empty, this applies to everyone",
+
+	// 29 - Croatian
+  u8"%s is empty, this applies to everyone",
+
+	// 30 - Indonesian
+  u8"%s is empty, this applies to everyone",
+
+};
+
+
 #endif // _STEAM_OVERLAY_TRANSLATIONS_H
