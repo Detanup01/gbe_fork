@@ -843,7 +843,8 @@ void Steam_Controller::Legacy_TriggerHapticPulse( InputHandle_t inputHandle, ESt
 void Steam_Controller::TriggerHapticPulse( uint32 unControllerIndex, ESteamControllerPad eTargetPad, unsigned short usDurationMicroSec )
 {
     PRINT_DEBUG("old");
-    TriggerHapticPulse(unControllerIndex, eTargetPad, usDurationMicroSec );
+    // explicit ControllerHandle_t, otherwise this overload calls itself forever; handle = index + 1 (see GetControllerForGamepadIndex)
+    TriggerHapticPulse(static_cast<ControllerHandle_t>(unControllerIndex) + 1, eTargetPad, usDurationMicroSec );
 }
 
 // Trigger a pulse with a duty cycle of usDurationMicroSec / usOffMicroSec, unRepeat times.
