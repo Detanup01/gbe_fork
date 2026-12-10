@@ -1346,6 +1346,32 @@ project "tool_generate_interfaces"
 -- End tool_generate_interfaces
 
 
+-- Project tool_relay
+---------
+project "tool_relay"
+    kind "ConsoleApp"
+    location "%{wks.location}/%{prj.name}"
+    targetdir(path.join(build_dir, os_iden, _ACTION, "%{cfg.buildcfg}/tools/relay"))
+    targetname "gbe_relay_%{cfg.platform}"
+
+
+    -- common source & header files
+    ---------
+    files {
+        "tools/relay/relay_server.cpp",
+        "dll/dll/relay_protocol.h",
+    }
+
+
+    -- libs to link
+    ---------
+    filter { "system:windows", }
+        links {
+            "Ws2_32",
+        }
+-- End tool_relay
+
+
 -- Project lib_steamnetworkingsockets START
 project "lib_steamnetworkingsockets"
     kind "SharedLib"
