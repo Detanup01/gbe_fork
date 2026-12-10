@@ -385,6 +385,9 @@ STEAMAPI_API ESteamAPIInitResult S_CALLTYPE SteamInternal_SteamAPI_Init( const c
 {
     PRINT_DEBUG("%s", pszInternalCheckInterfaceVersions);
     if (SteamAPI_Init()) {
+        if (pOutErrMsg) {
+            (*pOutErrMsg)[0] = 0;
+        }
         return ESteamAPIInitResult::k_ESteamAPIInitResult_OK;
     }
 
@@ -399,6 +402,9 @@ STEAMAPI_API ESteamAPIInitResult S_CALLTYPE SteamAPI_InitFlat( SteamErrMsg *pOut
 {
     PRINT_DEBUG_ENTRY();
     if (SteamAPI_Init()) {
+        if (pOutErrMsg) {
+            (*pOutErrMsg)[0] = 0;
+        }
         return ESteamAPIInitResult::k_ESteamAPIInitResult_OK;
     }
 
@@ -1182,6 +1188,9 @@ STEAMAPI_API ESteamAPIInitResult S_CALLTYPE SteamInternal_GameServer_Init_V2( ui
 {
     PRINT_DEBUG("%u %hu %hu %u %s %s", unIP, usGamePort, usQueryPort, eServerMode, pchVersionString, pszInternalCheckInterfaceVersions);
     if (SteamInternal_GameServer_Init(unIP, 0, usGamePort, usQueryPort, eServerMode, pchVersionString)) {
+        if (pOutErrMsg) {
+            (*pOutErrMsg)[0] = 0;
+        }
         return ESteamAPIInitResult::k_ESteamAPIInitResult_OK;
     }
     if (pOutErrMsg) {
