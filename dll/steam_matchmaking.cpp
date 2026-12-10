@@ -286,21 +286,62 @@ Steam_Matchmaking::~Steam_Matchmaking()
 // game server favorites storage
 // saves basic details about a multiplayer game server locally
 
+// unFlags: 1 = k_unFavoriteFlagFavorite, 2 = k_unFavoriteFlagHistory
+static std::string favorites_file_path(class Local_Storage *local_storage, uint32 unFlags)
+{
+    const char *name = nullptr;
+    if (unFlags == 1) name = "serverbrowser_favorites.txt";
+    else if (unFlags == 2) name = "serverbrowser_history.txt";
+    else return {};
+
+    return local_storage->get_current_save_directory() + "7" + PATH_SEPARATOR + Local_Storage::remote_storage_folder + PATH_SEPARATOR + name;
+}
+
+// one "a.b.c.d:port" entry per line, empty lines are skipped
+static std::vector<std::string> read_favorites(const std::string &file_path)
+{
+    std::vector<std::string> entries{};
+    unsigned int file_size = file_size_(file_path);
+    if (!file_size) return entries;
+
+    std::string list(file_size, '\0');
+    int read = Local_Storage::get_file_data(file_path, (char *)&list[0], file_size, 0);
+    list.resize(read > 0 ? static_cast<size_t>(read) : 0);
+
+    std::size_t start = 0;
+    while (start < list.size()) {
+        std::size_t end = list.find('\n', start);
+        if (end == std::string::npos) end = list.size();
+        std::string line = common_helpers::string_strip(std::string_view(list).substr(start, end - start));
+        if (!line.empty()) entries.push_back(line);
+        start = end + 1;
+    }
+    return entries;
+}
+
+static bool write_favorites(const std::string &file_path, const std::vector<std::string> &entries)
+{
+    std::string list{};
+    for (const auto &entry : entries) list.append(entry).append("\n");
+
+    std::size_t file_directory = file_path.find_last_of("/\\");
+    if (file_directory == std::string::npos) return false;
+    return Local_Storage::store_file_data(file_path.substr(0, file_directory), file_path.substr(file_directory + 1), list.data(), (unsigned int)list.size()) >= 0;
+}
+
+static std::string favorite_entry(uint32 nIP, uint16 nConnPort)
+{
+    char entry[24]{};
+    snprintf(entry, sizeof(entry), "%u.%u.%u.%u:%u", (nIP >> 24) & 0xFF, (nIP >> 16) & 0xFF, (nIP >> 8) & 0xFF, nIP & 0xFF, (unsigned)nConnPort);
+    return entry;
+}
+
 // returns the number of favorites servers the user has stored
 int Steam_Matchmaking::GetFavoriteGameCount()
 {
     PRINT_DEBUG_ENTRY();
-    std::string file_path = local_storage->get_current_save_directory() + "7" + PATH_SEPARATOR + Local_Storage::remote_storage_folder + PATH_SEPARATOR + "serverbrowser_favorites.txt";
-    unsigned int file_size = file_size_(file_path);
-    if (file_size) {
-        std::string list{};
-        list.resize(file_size);
-        Local_Storage::get_file_data(file_path, (char *)&list[0], file_size, 0);
-        auto list_lines = std::count(list.begin(), list.end(), '\n');
-        list_lines += (!list.empty() && list.back() != '\n');
-        return static_cast<int>(list_lines);
-    }
-    return 0;
+    std::lock_guard<std::recursive_mutex> lock(global_mutex);
+    return static_cast<int>(read_favorites(favorites_file_path(local_storage, 1)).size());
 }
 
 
@@ -311,8 +352,22 @@ int Steam_Matchmaking::GetFavoriteGameCount()
 // *pRTime32LastPlayedOnServer is filled in the with the Unix time the favorite was added
 bool Steam_Matchmaking::GetFavoriteGame( int iGame, AppId_t *pnAppID, uint32 *pnIP, uint16 *pnConnPort, uint16 *pnQueryPort, uint32 *punFlags, uint32 *pRTime32LastPlayedOnServer )
 {
-    PRINT_DEBUG_ENTRY();
-    return false;
+    PRINT_DEBUG("%i", iGame);
+    std::lock_guard<std::recursive_mutex> lock(global_mutex);
+
+    auto entries = read_favorites(favorites_file_path(local_storage, 1));
+    if (iGame < 0 || static_cast<size_t>(iGame) >= entries.size()) return false;
+
+    unsigned int a = 0, b = 0, c = 0, d = 0, port = 0;
+    if (sscanf(entries[iGame].c_str(), "%u.%u.%u.%u:%u", &a, &b, &c, &d, &port) != 5) return false;
+
+    if (pnAppID) *pnAppID = settings->get_local_game_id().AppID();
+    if (pnIP) *pnIP = ((a & 0xFF) << 24) | ((b & 0xFF) << 16) | ((c & 0xFF) << 8) | (d & 0xFF);
+    if (pnConnPort) *pnConnPort = static_cast<uint16>(port);
+    if (pnQueryPort) *pnQueryPort = static_cast<uint16>(port); // the query port is not stored
+    if (punFlags) *punFlags = 1; // k_unFavoriteFlagFavorite
+    if (pRTime32LastPlayedOnServer) *pRTime32LastPlayedOnServer = 0;
+    return true;
 }
 
 
@@ -320,69 +375,19 @@ bool Steam_Matchmaking::GetFavoriteGame( int iGame, AppId_t *pnAppID, uint32 *pn
 int Steam_Matchmaking::AddFavoriteGame( AppId_t nAppID, uint32 nIP, uint16 nConnPort, uint16 nQueryPort, uint32 unFlags, uint32 rTime32LastPlayedOnServer )
 {
     PRINT_DEBUG("%u %u %hu %hu %u %u", nAppID, nIP, nConnPort, nQueryPort, unFlags, rTime32LastPlayedOnServer);
+    std::lock_guard<std::recursive_mutex> lock(global_mutex);
 
-    std::string file_path{};
-    unsigned int file_size{};
+    std::string file_path = favorites_file_path(local_storage, unFlags);
+    if (file_path.empty()) return 0;
 
-    if (unFlags == 1) {
-        file_path = local_storage->get_current_save_directory() + "7" + PATH_SEPARATOR + Local_Storage::remote_storage_folder + PATH_SEPARATOR + "serverbrowser_favorites.txt";
-        file_size = file_size_(file_path);
-    } else if (unFlags == 2) {
-        file_path = local_storage->get_current_save_directory() + "7" + PATH_SEPARATOR + Local_Storage::remote_storage_folder + PATH_SEPARATOR + "serverbrowser_history.txt";
-        file_size = file_size_(file_path);
-    } else {
-        return 0;
-    }
+    auto entries = read_favorites(file_path);
+    std::string entry = favorite_entry(nIP, nConnPort);
+    auto it = std::find(entries.begin(), entries.end(), entry);
+    if (it != entries.end()) return static_cast<int>(it - entries.begin());
 
-    unsigned char ip[4]{};
-    ip[0] = nIP & 0xFF;
-    ip[1] = (nIP >> 8) & 0xFF;
-    ip[2] = (nIP >> 16) & 0xFF;
-    ip[3] = (nIP >> 24) & 0xFF;
-    char newip[24]{};
-    snprintf(newip, sizeof(newip), "%d.%d.%d.%d:%d\n", ip[3], ip[2], ip[1], ip[0], nConnPort);
-    std::string newip_string(newip);
-
-    if (file_size) {
-        std::string list{};
-        list.resize(file_size);
-        Local_Storage::get_file_data(file_path, (char*)&list[0], file_size, 0);
-        auto list_lines = std::count(list.begin(), list.end(), '\n');
-        list_lines += (!list.empty() && list.back() != '\n');
-
-        std::size_t find_ip = list.find(newip_string);
-        if (find_ip == std::string::npos) {
-            list.append(newip_string);
-            list.append("\n");
- 
-            std::size_t file_directory = file_path.find_last_of("/\\");
-            std::string directory_path;
-            std::string file_name;
-            if (file_directory != std::string::npos) {
-                directory_path = file_path.substr(0, file_directory);
-                file_name = file_path.substr(file_directory);
-            }
-            Local_Storage::store_file_data(directory_path, file_name, (char *)list.data(), (unsigned int)list.size());
-
-            ++list_lines;
-            return static_cast<int>(list_lines);
-        }
-
-        return static_cast<int>(list_lines);
-    } else {
-        newip_string.append("\n");
-
-        std::size_t file_directory = file_path.find_last_of("/\\");
-        std::string directory_path;
-        std::string file_name;
-        if (file_directory != std::string::npos) {
-            directory_path = file_path.substr(0, file_directory);
-            file_name = file_path.substr(file_directory);
-        }
-        Local_Storage::store_file_data(directory_path, file_name, (char *)newip_string.data(), (unsigned int)newip_string.size());
-
-        return 1;
-    }
+    entries.push_back(entry);
+    write_favorites(file_path, entries);
+    return static_cast<int>(entries.size() - 1);
 }
 
 
@@ -390,52 +395,17 @@ int Steam_Matchmaking::AddFavoriteGame( AppId_t nAppID, uint32 nIP, uint16 nConn
 bool Steam_Matchmaking::RemoveFavoriteGame( AppId_t nAppID, uint32 nIP, uint16 nConnPort, uint16 nQueryPort, uint32 unFlags )
 {
     PRINT_DEBUG_ENTRY();
+    std::lock_guard<std::recursive_mutex> lock(global_mutex);
 
-    std::string file_path{};
-    unsigned int file_size{};
+    std::string file_path = favorites_file_path(local_storage, unFlags);
+    if (file_path.empty()) return false;
 
-    if (unFlags == 1) {
-        file_path = local_storage->get_current_save_directory() + "7" + PATH_SEPARATOR + Local_Storage::remote_storage_folder + "serverbrowser_favorites.txt";
-        file_size = file_size_(file_path);
-    } else if (unFlags == 2) {
-        file_path = local_storage->get_current_save_directory() + "7" + PATH_SEPARATOR + Local_Storage::remote_storage_folder + "serverbrowser_history.txt";
-        file_size = file_size_(file_path);
-    } else {
-        return false;
-    }
+    auto entries = read_favorites(file_path);
+    auto it = std::find(entries.begin(), entries.end(), favorite_entry(nIP, nConnPort));
+    if (it == entries.end()) return false;
 
-    if (file_size) {
-        std::string list{};
-        list.resize(file_size);
-        Local_Storage::get_file_data(file_path, (char*)&list[0], file_size, 0);
-
-        unsigned char ip[4]{};
-        ip[0] = nIP & 0xFF;
-        ip[1] = (nIP >> 8) & 0xFF;
-        ip[2] = (nIP >> 16) & 0xFF;
-        ip[3] = (nIP >> 24) & 0xFF;
-        char newip[24]{};
-        snprintf((char *)newip, sizeof(newip), "%d.%d.%d.%d:%d\n", ip[3], ip[2], ip[1], ip[0], nConnPort);
-        std::string newip_string(newip);
-
-        std::size_t list_ip = list.find(newip_string);
-        if (list_ip != std::string::npos) {
-            list.erase(list_ip, newip_string.length());
-
-            std::size_t file_directory = file_path.find_last_of("/\\");
-            std::string directory_path{};
-            std::string file_name{};
-            if (file_directory != std::string::npos) {
-                directory_path = file_path.substr(0, file_directory);
-                file_name = file_path.substr(file_directory);
-            }
-            Local_Storage::store_file_data(directory_path, file_name, (char *)list.data(), (unsigned int)list.size());
-
-            return true;
-        }
-    }
-
-    return false;
+    entries.erase(it);
+    return write_favorites(file_path, entries);
 }
 
 
@@ -664,11 +634,11 @@ SteamAPICall_t Steam_Matchmaking::JoinLobby( CSteamID steamIDLobby )
     pending_join.api_id = callback_results->reserveCallResult();
     pending_join.lobby_id = steamIDLobby;
     pending_join.joined = std::chrono::high_resolution_clock::now();
-    pending_joins.push_back(pending_join);
 
     Lobby_Messages *message = new Lobby_Messages();
     message->set_type(Lobby_Messages::JOIN);
     pending_join.message_sent = send_owner_packet(steamIDLobby, message);
+    pending_joins.push_back(pending_join); // after the send, so the retry in RunCallbacks sees message_sent
 
     PRINT_DEBUG("added new entry to pending joins");
     return pending_join.api_id;
@@ -1009,9 +979,11 @@ int Steam_Matchmaking::GetLobbyChatEntry( CSteamID steamIDLobby, int iChatID, ST
     if (pSteamIDUser) *pSteamIDUser = k_steamIDNil;
     if (peChatEntryType) *peChatEntryType = EChatEntryType::k_EChatEntryTypeInvalid;
 
-    if (iChatID <= 0 || cubData < 0 || static_cast<size_t>(iChatID) > chat_entries.size()) return 0;
+    if (iChatID <= 0 || cubData < 0 || static_cast<uint32>(iChatID) <= chat_entries_dropped) return 0;
+    size_t chat_index = static_cast<size_t>(iChatID) - 1 - chat_entries_dropped;
+    if (chat_index >= chat_entries.size()) return 0;
     
-    Chat_Entry &chat_entry = chat_entries[iChatID - 1];
+    Chat_Entry &chat_entry = chat_entries[chat_index];
 
     if (pSteamIDUser) *pSteamIDUser = chat_entry.user_id;
     if (peChatEntryType) *peChatEntryType = chat_entry.type;
@@ -1700,6 +1672,13 @@ void Steam_Matchmaking::Callback(Common_Message *msg)
                         entry.lobby_id = CSteamID((uint64)msg->lobby_messages().id());
                         entry.user_id = CSteamID((uint64)msg->source_id());
                         chat_entries.push_back(entry);
+
+                        constexpr size_t max_chat_entries = 1024;
+                        if (chat_entries.size() > max_chat_entries) {
+                            size_t drop = chat_entries.size() - max_chat_entries / 2;
+                            chat_entries.erase(chat_entries.begin(), chat_entries.begin() + drop);
+                            chat_entries_dropped += static_cast<uint32>(drop);
+                        }
                     }
 
                     {
@@ -1707,7 +1686,7 @@ void Steam_Matchmaking::Callback(Common_Message *msg)
                         data.m_ulSteamIDLobby = msg->lobby_messages().id();
                         data.m_ulSteamIDUser = msg->source_id();
                         data.m_eChatEntryType = entry_type;
-                        data.m_iChatID = static_cast<uint32>(chat_entries.size()); // avoid ID=0 since most steam APIs use that as a notation for error
+                        data.m_iChatID = chat_entries_dropped + static_cast<uint32>(chat_entries.size()); // avoid ID=0 since most steam APIs use that as a notation for error
                         callbacks->addCBResult(data.k_iCallback, &data, sizeof(data));
                     }
                 }

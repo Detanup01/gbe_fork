@@ -881,7 +881,7 @@ void Steam_Controller::TriggerVibration( ControllerHandle_t controllerHandle, un
 #endif
 
     unsigned gamepad_device = static_cast<unsigned int>(controllerHandle - 1);
-    if (gamepad_device > GAMEPAD_COUNT) return;
+    if (gamepad_device >= GAMEPAD_COUNT) return;
     rumble_thread_data->rumble_mutex.lock();
     rumble_thread_data->data[gamepad_device].new_data = true;
     rumble_thread_data->data[gamepad_device].left = usLeftSpeed;

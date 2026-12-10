@@ -262,7 +262,7 @@ STEAMAPI_API int __wrap_open(const char *path, int flags, mode_t mode)
 {
     PRINT_DEBUG("'%s' 0x%x 0x%x", path, flags, mode);
     
-    bool is_writable = flags & (X_OK | W_OK);
+    bool is_writable = (flags & (O_WRONLY | O_RDWR | O_CREAT)) != 0; // open() flags, not access() modes
     const char *path_lowercased = lowercase_path(path, is_writable, true);
     int result = open(path_lowercased, flags, mode);
     if (path_lowercased != path) {
@@ -275,7 +275,7 @@ STEAMAPI_API int __wrap_open64(const char *path, int flags, mode_t mode)
 {
     PRINT_DEBUG("'%s' 0x%x 0x%x", path, flags, mode);
     
-    bool is_writable = flags & (X_OK | W_OK);
+    bool is_writable = (flags & (O_WRONLY | O_RDWR | O_CREAT)) != 0; // open() flags, not access() modes
     const char *path_lowercased = lowercase_path(path, is_writable, true);
     int result = open64(path_lowercased, flags, mode);
     if (path_lowercased != path) {
@@ -370,7 +370,7 @@ STEAMAPI_API int __wrap_statfs(const char *path, struct statfs *stat_buf)
     PRINT_DEBUG("'%s' %p", path, stat_buf);
     
     const char *path_lowercased = lowercase_path(path, false, false);
-    int result = statfs(path, stat_buf);
+    int result = statfs(path_lowercased, stat_buf);
     if (path_lowercased != path) {
         free((void *)path_lowercased);
     }
@@ -382,7 +382,7 @@ STEAMAPI_API int __wrap_statfs64(const char *path, struct statfs64 *stat_buf)
     PRINT_DEBUG("'%s' %p", path, stat_buf);
     
     const char *path_lowercased = lowercase_path(path, false, false);
-    int result = statfs64(path, stat_buf);
+    int result = statfs64(path_lowercased, stat_buf);
     if (path_lowercased != path) {
         free((void *)path_lowercased);
     }
@@ -550,7 +550,7 @@ STEAMAPI_API int __wrap_unlink(const char *path)
     PRINT_DEBUG("'%s'", path);
 
     const char *path_lowercased = lowercase_path(path, false, false);
-    int result = unlink(path);
+    int result = unlink(path_lowercased);
     if (path_lowercased != path) {
         free((void *)path_lowercased);
     }
@@ -562,7 +562,7 @@ STEAMAPI_API int __wrap_mkfifo(const char *path, mode_t mode)
     PRINT_DEBUG("'%s' 0x%x", path, mode);
 
     const char *path_lowercased = lowercase_path(path, true, true);
-    int result = mkfifo(path, mode);
+    int result = mkfifo(path_lowercased, mode);
     if (path_lowercased != path) {
         free((void *)path_lowercased);
     }

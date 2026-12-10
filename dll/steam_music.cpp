@@ -102,7 +102,7 @@ void Steam_Music::SetVolume( float flVolume )
 
     if (flVolume != volume) {
         VolumeHasChanged_t data;
-        data.m_flNewVolume = volume;
+        data.m_flNewVolume = flVolume;
         callbacks->addCBResult(data.k_iCallback, &data, sizeof(data));
     }
 

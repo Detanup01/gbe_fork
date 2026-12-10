@@ -884,8 +884,8 @@ void Steam_Networking_Sockets::SendMessages( int nMessages, SteamNetworkingMessa
         if (pMessages[i]) {
             if (pMessages[i]->m_pfnFreeData) {
                 pMessages[i]->m_pfnFreeData(pMessages[i]);
-                pMessages[i]->Release();
             }
+            pMessages[i]->Release(); // the message itself must be released even without a free func
         }
     }
 }

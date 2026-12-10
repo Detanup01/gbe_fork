@@ -351,7 +351,7 @@ ESteamNetworkingConnectionState Steam_Networking_Messages::GetSessionConnectionI
         //TODO
     }
 
-    return k_ESteamNetworkingConnectionState_Connected;
+    return state;
 }
 
 void Steam_Networking_Messages::RunCallbacks()

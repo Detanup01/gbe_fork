@@ -286,17 +286,40 @@ static int curl_debug_trace(
 }
 
 
-void Steam_HTTP::online_http_request(Steam_Http_Request *request, SteamAPICall_t call_res_id)
+static size_t curl_header_callback(char *buffer, size_t size, size_t nitems, void *userdata)
 {
+    auto headers = reinterpret_cast<std::map<std::string, std::string> *>(userdata);
+    std::string_view line(buffer, size * nitems);
+    if (line.rfind("HTTP/", 0) == 0) headers->clear(); // new response after a redirect
+    auto colon = line.find(':');
+    if (colon != std::string_view::npos) {
+        std::string name = common_helpers::to_lower(std::string(line.substr(0, colon)));
+        std::string value = common_helpers::string_strip(std::string(line.substr(colon + 1)));
+        headers->insert_or_assign(name, value);
+    }
+    return size * nitems;
+}
+
+// runs on its own thread: works on a copy of the request, the original may be released or moved meanwhile
+void Steam_HTTP::online_http_request(Steam_Http_Request req, SteamAPICall_t call_res_id)
+{
+    Steam_Http_Request *request = &req;
     PRINT_DEBUG("attempting to download from url: '%s', target filepath: '%s'",
         request->url.c_str(), request->target_filepath.c_str());
 
-    const auto send_callresult = [=]() -> void {
+    const auto send_callresult = [&]() -> void {
+        std::lock_guard<std::recursive_mutex> lock(global_mutex);
+        Steam_Http_Request *original = get_request(req.handle);
+        if (original) {
+            original->response = req.response;
+            original->response_headers = req.response_headers;
+        }
+
         struct HTTPRequestCompleted_t data{};
-        data.m_hRequest = request->handle;
-        data.m_ulContextValue = request->context_value;
-        data.m_unBodySize = static_cast<uint32>(request->response.size());
-        if (request->response.empty() && !settings->force_steamhttp_success) {
+        data.m_hRequest = req.handle;
+        data.m_ulContextValue = req.context_value;
+        data.m_unBodySize = static_cast<uint32>(req.response.size());
+        if (req.response.empty() && !settings->force_steamhttp_success) {
             data.m_bRequestSuccessful = false;
             data.m_eStatusCode = k_EHTTPStatusCode404NotFound;
         } else {
@@ -416,6 +439,8 @@ void Steam_HTTP::online_http_request(Steam_Http_Request *request, SteamAPICall_t
     }
     
     curl_easy_setopt(chttp, CURLOPT_FOLLOWLOCATION, 1L);
+    curl_easy_setopt(chttp, CURLOPT_HEADERFUNCTION, curl_header_callback);
+    curl_easy_setopt(chttp, CURLOPT_HEADERDATA, (void *)&request->response_headers);
     curl_easy_setopt(chttp, CURLOPT_WRITEDATA, (void *)hfile);
     curl_easy_setopt(chttp, CURLOPT_TIMEOUT, request->timeout_sec);
     curl_easy_setopt(chttp, CURLOPT_NOSIGNAL, 1L);
@@ -493,7 +518,7 @@ bool Steam_HTTP::SendHTTPRequest( HTTPRequestHandle hRequest, SteamAPICall_t *pC
             auto call_res_id = callback_results->reserveCallResult();
             if (pCallHandle) *pCallHandle = call_res_id;
 
-            std::thread(&Steam_HTTP::online_http_request, this, request, call_res_id).detach();
+            std::thread(&Steam_HTTP::online_http_request, this, *request, call_res_id).detach();
         } else {
             struct HTTPRequestCompleted_t data{};
             data.m_hRequest = request->handle;
@@ -624,8 +649,8 @@ bool Steam_HTTP::GetHTTPResponseHeaderSize( HTTPRequestHandle hRequest, const ch
     if (!request) {
         return false;
     }
-    const auto hdr = request->headers.find(pchHeaderName);
-    if (request->headers.end() == hdr) return false;
+    const auto hdr = request->response_headers.find(common_helpers::to_lower(pchHeaderName));
+    if (request->response_headers.end() == hdr) return false;
 
     if (unResponseHeaderSize) *unResponseHeaderSize = (uint32)hdr->second.size();
     return true;
@@ -646,8 +671,8 @@ bool Steam_HTTP::GetHTTPResponseHeaderValue( HTTPRequestHandle hRequest, const c
     if (!request) {
         return false;
     }
-    const auto hdr = request->headers.find(pchHeaderName);
-    if (request->headers.end() == hdr) return false;
+    const auto hdr = request->response_headers.find(common_helpers::to_lower(pchHeaderName));
+    if (request->response_headers.end() == hdr) return false;
     PRINT_DEBUG("  required header buffer size = %zu", hdr->second.size());
 
     if (unBufferSize < hdr->second.size()) return false;
