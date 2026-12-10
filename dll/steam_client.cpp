@@ -78,7 +78,7 @@ Steam_Client::Steam_Client()
         std::chrono::duration_cast<std::chrono::milliseconds>(max_stall_ms)
     );
     network = new Networking(settings_server->get_local_steam_id(), appid, settings_server->get_port(), &(settings_server->custom_broadcasts), settings_server->disable_networking);
-    network->setRelay(settings_server->relay_server, settings_server->relay_room, settings_server->relay_password);
+    network->setRelay(settings_server->relay_server, settings_server->relay_room, settings_server->relay_password, settings_server->relay_room_key);
 
     run_every_runcb = new RunEveryRunCB();
 

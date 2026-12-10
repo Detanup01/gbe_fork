@@ -2,6 +2,17 @@
 #include "dll/common_includes.h"
 #include "kcp/ikcp.h"
 
+#if defined(__WINDOWS__)
+    #pragma warning(push, 0)
+    #include "mbedtls/chachapoly.h"
+    #pragma warning(pop)
+#else
+    #pragma GCC diagnostic push
+    #pragma GCC diagnostic ignored "-Wall"
+    #include "mbedtls/chachapoly.h"
+    #pragma GCC diagnostic pop
+#endif
+
 #include <random>
 
 using relay_proto::Reader;
@@ -19,8 +30,10 @@ constexpr auto DIRECT_TIMEOUT = std::chrono::seconds(15);
 constexpr auto KCP_KEEPALIVE_INTERVAL = std::chrono::seconds(5);
 // 3 missed KCP keepalives
 constexpr auto PEER_ALIVE_TIMEOUT = std::chrono::seconds(15);
+// sealed: session (4) + counter (8) + inner type (1) + tag (16)
+constexpr uint32_t SEALED_OVERHEAD = 4 + 8 + 1 + 16;
 // a packet header (5) + source id (8), and when relayed: another header (5) + destination id (8)
-constexpr uint32_t KCP_SEGMENT_MTU = relay_proto::KCP_MTU - 26;
+constexpr uint32_t KCP_SEGMENT_MTU = relay_proto::KCP_MTU - 26 - SEALED_OVERHEAD;
 // Steam P2P messages are at most ~1 MB, this leaves plenty of room
 constexpr uint32_t MAX_FRAME_SIZE = 16 * 1024 * 1024;
 // reliable data waiting for an ack per peer (~5 MB), further reliable sends fail like a full Steam send buffer
@@ -43,9 +56,138 @@ static uint32_t make_conv(uint32_t session_a, uint32_t session_b)
     return conv ? conv : 1;
 }
 
-Relay_Client::Relay_Client(const Endpoint &server, const std::string &room, const std::string &password, uint32_t appid, Send_Fn send_fn)
-    : send_fn(std::move(send_fn)), server(server), room(room), password(password), appid(appid)
+static void put_le(std::string &out, uint64_t v, int bytes)
 {
+    for (int i = 0; i < bytes; ++i) out += (char)(v >> (8 * i));
+}
+
+// HKDF-SHA256 (RFC 5869) for one 32 byte key
+static std::string hkdf(const std::string &secret, const std::string &salt, const std::string &info)
+{
+    const std::string prk = relay_proto::hmac_sha256(salt, secret);
+    return relay_proto::hmac_sha256(prk, info + '\x01');
+}
+
+void Relay_Client::derive_master_key()
+{
+    const std::string &secret = room_key.size() ? room_key : password;
+    master_key.clear();
+    send_key.clear();
+    if (secret.empty()) return;
+    std::string info{};
+    put_le(info, appid, 4);
+    info += room;
+    master_key = hkdf(secret, "gbe relay e2e v2", info);
+}
+
+// every sender has its own key per session, so counters (nonces) of different senders never meet under one key
+std::string Relay_Client::sender_key(uint64_t primary_id, uint32_t peer_session) const
+{
+    std::string info = "sender";
+    put_le(info, primary_id, 8);
+    put_le(info, peer_session, 4);
+    return relay_proto::hmac_sha256(master_key, info);
+}
+
+static void make_nonce(unsigned char nonce[12], uint64_t counter)
+{
+    memset(nonce, 0, 12);
+    for (int i = 0; i < 8; ++i) nonce[4 + i] = (unsigned char)(counter >> (8 * i));
+}
+
+std::vector<char> Relay_Client::data_packet(relay_proto::Type type, const char *data, size_t len)
+{
+    const uint64_t me = ids.empty() ? 0 : ids[0];
+    if (master_key.empty()) {
+        Writer w(type);
+        w.u64(me).bytes(data, len);
+        return w.data();
+    }
+
+    if (send_key.empty() || send_key_id != me || send_key_session != session) {
+        send_key = sender_key(me, session);
+        send_key_id = me;
+        send_key_session = session;
+        send_counter = 0;
+    }
+    Writer w(relay_proto::SEALED);
+    w.u64(me).u32(session).u64(++send_counter);
+    std::vector<char> pkt = w.data();
+    const size_t aad_len = pkt.size();
+
+    std::vector<unsigned char> plain(1 + len);
+    plain[0] = (unsigned char)type;
+    if (len) memcpy(plain.data() + 1, data, len);
+    pkt.resize(aad_len + plain.size() + 16);
+
+    unsigned char nonce[12];
+    make_nonce(nonce, send_counter);
+    mbedtls_chachapoly_context ctx;
+    mbedtls_chachapoly_init(&ctx);
+    mbedtls_chachapoly_setkey(&ctx, (const unsigned char *)send_key.data());
+    mbedtls_chachapoly_encrypt_and_tag(&ctx, plain.size(), nonce, (const unsigned char *)pkt.data(), aad_len,
+        plain.data(), (unsigned char *)pkt.data() + aad_len, (unsigned char *)pkt.data() + aad_len + plain.size());
+    mbedtls_chachapoly_free(&ctx);
+    return pkt;
+}
+
+// r is behind the source id; plain gets inner type + payload
+bool Relay_Client::open_sealed(Peer &peer, Reader &r, std::string &plain)
+{
+    if (master_key.empty()) return false;
+    const char *aad = r.rest() - (relay_proto::HEADER_SIZE + 8);
+    const uint32_t peer_session = r.u32();
+    const uint64_t counter = r.u64();
+    if (!r.good() || peer_session != peer.entry.session || !counter || r.rest_size() < 1 + 16) return false;
+
+    if (peer.recv_key.empty() || peer.recv_key_session != peer_session) {
+        peer.recv_key = sender_key(peer.entry.primary_id, peer_session);
+        peer.recv_key_session = peer_session;
+        peer.replay_top = 0;
+        peer.replay_mask = 0;
+    }
+    // replay window of 64 packets, KCP retransmits get new counters so only real duplicates are dropped
+    const uint64_t behind = peer.replay_top >= counter ? peer.replay_top - counter : 0;
+    if (counter <= peer.replay_top && (behind >= 64 || (peer.replay_mask >> behind) & 1)) return false;
+
+    const size_t len = r.rest_size() - 16;
+    plain.resize(len);
+    unsigned char nonce[12];
+    make_nonce(nonce, counter);
+    mbedtls_chachapoly_context ctx;
+    mbedtls_chachapoly_init(&ctx);
+    mbedtls_chachapoly_setkey(&ctx, (const unsigned char *)peer.recv_key.data());
+    const int res = mbedtls_chachapoly_auth_decrypt(&ctx, len, nonce, (const unsigned char *)aad, relay_proto::HEADER_SIZE + 8 + 4 + 8,
+        (const unsigned char *)r.rest() + len, (const unsigned char *)r.rest(), (unsigned char *)&plain[0]);
+    mbedtls_chachapoly_free(&ctx);
+    if (res != 0) return false; // wrong key or changed on the way
+
+    if (counter > peer.replay_top) {
+        const uint64_t shift = counter - peer.replay_top;
+        peer.replay_mask = (shift >= 64 ? 0 : peer.replay_mask << shift) | 1;
+        peer.replay_top = counter;
+    } else {
+        peer.replay_mask |= 1ull << behind;
+    }
+    return true;
+}
+
+void Relay_Client::send_to_peer(Peer &peer, const std::vector<char> &pkt)
+{
+    if (peer.direct_ok) {
+        send_fn(peer.direct_ep, pkt.data(), pkt.size());
+    } else if (registered) {
+        Writer r(relay_proto::RELAY);
+        r.u64(peer.entry.primary_id).bytes(pkt.data(), pkt.size());
+        send_fn(server, r.data().data(), r.data().size());
+    }
+}
+
+Relay_Client::Relay_Client(const Endpoint &server, const std::string &room, const std::string &password, const std::string &room_key,
+    uint32_t appid, Send_Fn send_fn)
+    : send_fn(std::move(send_fn)), server(server), room(room), password(password), room_key(room_key), appid(appid)
+{
+    derive_master_key();
     std::random_device rd{};
     do {
         session = rd();
@@ -55,7 +197,8 @@ Relay_Client::Relay_Client(const Endpoint &server, const std::string &room, cons
     start_time = clock_type::now();
     const char *force = std::getenv("GBE_RELAY_FORCE_RELAY");
     force_relay = force && force[0] == '1';
-    PRINT_DEBUG("relay client for %s, room '%s', session %u, force relay %i", ep_str(server).c_str(), room.c_str(), session, (int)force_relay);
+    PRINT_DEBUG("relay client for %s, room '%s', session %u, force relay %i, encrypted %i", ep_str(server).c_str(), room.c_str(), session,
+        (int)force_relay, (int)encrypted());
 }
 
 Relay_Client::~Relay_Client()
@@ -84,6 +227,7 @@ void Relay_Client::set_appid(uint32_t appid)
 {
     if (this->appid == appid) return;
     this->appid = appid;
+    derive_master_key(); // the key belongs to the game too
     // a different appid means a different group, start over
     for (auto &kv : peers) release_kcp(*kv.second);
     peers.clear();
@@ -139,19 +283,7 @@ int Relay_Client::kcp_output(const char *buf, int len, IKCPCB *kcp, void *user)
 {
     Peer *peer = (Peer *)user;
     Relay_Client *self = peer->owner;
-
-    Writer w(relay_proto::KCP);
-    w.u64(self->ids.empty() ? 0 : self->ids[0]).bytes(buf, (size_t)len);
-    const auto &pkt = w.data();
-
-    if (peer->direct_ok) {
-        self->send_fn(peer->direct_ep, pkt.data(), pkt.size());
-    } else if (self->registered) {
-        Writer r(relay_proto::RELAY);
-        r.u64(peer->entry.primary_id).bytes(pkt.data(), pkt.size());
-        self->send_fn(self->server, r.data().data(), r.data().size());
-    }
-
+    self->send_to_peer(*peer, self->data_packet(relay_proto::KCP, buf, (size_t)len));
     return 0;
 }
 
@@ -257,7 +389,11 @@ void Relay_Client::send_register()
     size_t count = ids.size() > relay_proto::MAX_IDS_PER_PEER ? relay_proto::MAX_IDS_PER_PEER : ids.size();
     w.u8((uint8_t)count);
     for (size_t i = 0; i < count; ++i) w.u64(ids[i]);
-    w.str(room).str(password).u64(cookie).u64(auth_token);
+    w.str(room);
+    // the password itself never leaves the PC, a relay without a password ignores the proof
+    const std::string proof = password.empty() ? std::string(relay_proto::PROOF_SIZE, '\0')
+                                               : relay_proto::register_proof(password, cookie, ids[0], session, appid, room);
+    w.bytes(proof.data(), proof.size()).u64(cookie).u64(auth_token);
 
     send_fn(server, w.data().data(), w.data().size());
     last_register_tx = clock_type::now();
@@ -350,32 +486,47 @@ void Relay_Client::handle_peer_packet(const char *data, size_t len, const Endpoi
     }
 
     case relay_proto::KCP:
-        if (!peer->kcp) return;
-        // ikcp_input() checks the conversation id, which is derived from both sessions
-        if (ikcp_input(peer->kcp, r.rest(), (long)r.rest_size()) == 0) {
-            if (!via_relay && peer->direct_ok && from == peer->direct_ep) peer->last_direct_rx = clock_type::now();
-            peer->received_data = true;
-            peer->last_rx = clock_type::now();
-            read_kcp(*peer);
-        }
+    case relay_proto::UNRELIABLE:
+        // with a key only sealed data counts, so nobody without it can inject anything
+        if (master_key.empty()) handle_peer_data(*peer, type, r.rest(), r.rest_size(), from, via_relay);
         break;
 
-    case relay_proto::UNRELIABLE: {
-        if (!via_relay && !(peer->direct_ok && from == peer->direct_ep)) return;
-        if (!via_relay) peer->last_direct_rx = clock_type::now();
-        peer->received_data = true;
-        peer->last_rx = clock_type::now();
-        Message msg{};
-        msg.peer_id = peer->entry.primary_id;
-        msg.data.assign(r.rest(), r.rest_size());
-        msg.reliable = false;
-        received.push_back(std::move(msg));
+    case relay_proto::SEALED: {
+        std::string plain{};
+        if (!open_sealed(*peer, r, plain)) return;
+        const relay_proto::Type inner = (relay_proto::Type)(uint8_t)plain[0];
+        if (inner == relay_proto::KCP || inner == relay_proto::UNRELIABLE) handle_peer_data(*peer, inner, plain.data() + 1, plain.size() - 1, from, via_relay);
         break;
     }
 
     default:
         break;
     }
+}
+
+void Relay_Client::handle_peer_data(Peer &peer, relay_proto::Type type, const char *data, size_t len, const Endpoint &from, bool via_relay)
+{
+    if (type == relay_proto::KCP) {
+        if (!peer.kcp) return;
+        // ikcp_input() checks the conversation id, which is derived from both sessions
+        if (ikcp_input(peer.kcp, data, (long)len) == 0) {
+            if (!via_relay && peer.direct_ok && from == peer.direct_ep) peer.last_direct_rx = clock_type::now();
+            peer.received_data = true;
+            peer.last_rx = clock_type::now();
+            read_kcp(peer);
+        }
+        return;
+    }
+
+    if (!via_relay && !(peer.direct_ok && from == peer.direct_ep)) return;
+    if (!via_relay) peer.last_direct_rx = clock_type::now();
+    peer.received_data = true;
+    peer.last_rx = clock_type::now();
+    Message msg{};
+    msg.peer_id = peer.entry.primary_id;
+    msg.data.assign(data, len);
+    msg.reliable = false;
+    received.push_back(std::move(msg));
 }
 
 bool Relay_Client::handle_packet(const char *data, size_t len, const Endpoint &from)
@@ -520,15 +671,7 @@ bool Relay_Client::send(uint64_t dest_id, const char *data, size_t len, bool rel
     if (!peer->direct_ok && !registered) return false;
 
     if (!reliable && len <= relay_proto::MAX_UNRELIABLE_PAYLOAD) {
-        Writer w(relay_proto::UNRELIABLE);
-        w.u64(ids[0]).bytes(data, len);
-        if (peer->direct_ok) {
-            send_fn(peer->direct_ep, w.data().data(), w.data().size());
-        } else {
-            Writer r(relay_proto::RELAY);
-            r.u64(peer->entry.primary_id).bytes(w.data().data(), w.data().size());
-            send_fn(server, r.data().data(), r.data().size());
-        }
+        send_to_peer(*peer, data_packet(relay_proto::UNRELIABLE, data, len));
         return true;
     }
 
@@ -574,8 +717,8 @@ std::string Relay_Client::status(bool &ok) const
     size_t direct = 0;
     for (auto &kv : peers) direct += kv.second->direct_ok ? 1 : 0;
     char buf[192];
-    snprintf(buf, sizeof(buf), "connected (room '%s'), public address %s, %zu other player(s), %zu via P2P",
-        room.c_str(), ep_str(public_ep).c_str(), peers.size(), direct);
+    snprintf(buf, sizeof(buf), "connected (room '%s'), public address %s, %zu other player(s), %zu via P2P, %s",
+        room.c_str(), ep_str(public_ep).c_str(), peers.size(), direct, encrypted() ? "end-to-end encrypted" : "not encrypted");
     return buf;
 }
 

@@ -3,6 +3,8 @@
 // and sends emulator messages to peers through send(). All packets go out through the
 // emulator's UDP socket via the Send_Fn callback, so the relay sees the same NAT mapping
 // that is used for hole punching.
+// With a shared key (relay_room_key, else relay_password) all data between the players is end-to-end
+// encrypted and authenticated (SEALED packets), the relay server can neither read nor change it.
 
 #ifndef RELAY_CLIENT_INCLUDE
 #define RELAY_CLIENT_INCLUDE
@@ -57,13 +59,26 @@ private:
         clock_type::time_point punch_burst_start{};
         clock_type::time_point last_punch_tx{};
         clock_type::time_point last_keepalive_tx{};
+
+        // end-to-end encryption: key of this peer's current session and the replay window for it
+        std::string recv_key{};
+        uint32_t recv_key_session = 0;
+        uint64_t replay_top = 0;
+        uint64_t replay_mask = 0;
     };
 
     Send_Fn send_fn;
     Endpoint server{};
     std::string room{};
     std::string password{};
+    std::string room_key{};
     uint32_t appid = 0;
+    // end-to-end encryption, empty master_key = plain packets
+    std::string master_key{};
+    std::string send_key{};
+    uint64_t send_key_id = 0;
+    uint32_t send_key_session = 0;
+    uint64_t send_counter = 0;
     uint32_t session = 0;
     std::vector<uint64_t> ids{};
     Endpoint local_ep{};
@@ -96,11 +111,20 @@ private:
     void update_peer(Peer &peer, clock_type::time_point now);
     void read_kcp(Peer &peer);
     bool send_kcp_frame(Peer &peer, const char *data, size_t len);
+    void derive_master_key();
+    std::string sender_key(uint64_t primary_id, uint32_t session) const;
+    // KCP or UNRELIABLE packet, sealed when there is a key
+    std::vector<char> data_packet(relay_proto::Type type, const char *data, size_t len);
+    void send_to_peer(Peer &peer, const std::vector<char> &pkt);
+    bool open_sealed(Peer &peer, relay_proto::Reader &r, std::string &plain);
+    void handle_peer_data(Peer &peer, relay_proto::Type type, const char *data, size_t len, const Endpoint &from, bool via_relay);
 
     static int kcp_output(const char *buf, int len, IKCPCB *kcp, void *user);
 
 public:
-    Relay_Client(const Endpoint &server, const std::string &room, const std::string &password, uint32_t appid, Send_Fn send_fn);
+    // room_key: shared by the players only, never sent anywhere; empty: relay_password is the key, both empty: no encryption
+    Relay_Client(const Endpoint &server, const std::string &room, const std::string &password, const std::string &room_key,
+        uint32_t appid, Send_Fn send_fn);
     ~Relay_Client();
 
     void set_ids(const std::vector<uint64_t> &ids);
@@ -127,6 +151,7 @@ public:
     std::vector<Message> take_messages();
     // short state text for the overlay, ok = registered at the relay
     std::string status(bool &ok) const;
+    bool encrypted() const { return !master_key.empty(); }
 };
 
 #endif // RELAY_CLIENT_INCLUDE

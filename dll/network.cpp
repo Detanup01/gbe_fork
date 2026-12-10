@@ -931,13 +931,13 @@ void Networking::apply_relay_resolve(const std::set<IP_PORT> &addrs)
     relay->set_server(server);
 }
 
-void Networking::setRelay(const std::string &server, const std::string &room, const std::string &password)
+void Networking::setRelay(const std::string &server, const std::string &room, const std::string &password, const std::string &room_key)
 {
     if (!enabled || server.empty() || relay) return;
 
     relay_server_addr = server;
     relay_proto::Endpoint unresolved{};
-    relay = new Relay_Client(unresolved, room, password, appid,
+    relay = new Relay_Client(unresolved, room, password, room_key, appid,
         [this](const relay_proto::Endpoint &to, const char *data, size_t len) {
             // the LAN-only hooks would otherwise silently drop packets to the relay and to peers
             relay_allow_ip(to.ip);

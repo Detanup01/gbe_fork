@@ -1871,6 +1871,7 @@ static void parse_simple_features(class Settings *settings_client, class Setting
         settings_client->relay_server = settings_server->relay_server = trimmed(ini.GetValue("main::connectivity", "relay_server", ""));
         settings_client->relay_room = settings_server->relay_room = trimmed(ini.GetValue("main::connectivity", "relay_room", ""));
         settings_client->relay_password = settings_server->relay_password = trimmed(ini.GetValue("main::connectivity", "relay_password", ""));
+        settings_client->relay_room_key = settings_server->relay_room_key = trimmed(ini.GetValue("main::connectivity", "relay_room_key", ""));
         if (settings_client->relay_server.size()) {
             PRINT_DEBUG("relay server '%s', room '%s'", settings_client->relay_server.c_str(), settings_client->relay_room.c_str());
         }

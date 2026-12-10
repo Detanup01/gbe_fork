@@ -9,6 +9,19 @@ Lets players connect over the internet without port forwarding.
 
 Reliable messages use [KCP](https://github.com/skywind3000/kcp) over UDP. LAN discovery keeps working as before.
 
+## Encryption
+
+When the players share a key, everything they send each other over the internet is end-to-end encrypted and
+authenticated (ChaCha20-Poly1305), on direct connections and through the relay alike. The relay only forwards it,
+it can neither read nor change it, and nobody without the key can inject anything.
+
+- The key is `relay_room_key`. Only the players know it, it is never sent anywhere.
+- Without `relay_room_key` the `relay_password` is the key. That protects against everyone on the way, but not
+  against whoever runs the relay, because they set the password.
+- Both empty: the traffic between the players is not encrypted.
+- Players with a different key (or none) don't hear each other.
+- The `relay_password` itself is never sent either, the emulator proves to the relay that it knows it.
+
 ## Running the relay
 
 Run it on a machine that is reachable from the internet (e.g. a VPS), and open its UDP port in the firewall:
@@ -48,7 +61,8 @@ oversized groups.
   emulator instance, other clients can't take over or kick someone.
 - Limits per IP, per group and in total, plus bandwidth limits per client and in total, keep single clients from
   using up the relay.
-- An emulator without these changes is rejected with "emulator too old for this relay, please update".
+- An emulator with an older relay protocol is rejected with "update GBE (relay protocol 2)", all players and
+  the relay need the same version.
 
 ## Emulator configuration
 
@@ -59,9 +73,11 @@ In `steam_settings/configs.main.ini` of every player:
 relay_server=relay.example.com:27999
 relay_room=myroom
 relay_password=secret
+relay_room_key=a long secret only the players know
 ```
 
-Everyone must use the same `relay_server`, `relay_room` and `relay_password`.
+Everyone must use the same `relay_server`, `relay_room`, `relay_password` and `relay_room_key`.
+The relay status in the overlay's user info says whether the connection is end-to-end encrypted.
 
 ## Diagnostics
 
@@ -83,7 +99,10 @@ so all traffic goes through the relay. The debug build of the emulator logs the 
 
 ## Limitations
 
-- No encryption, the relay and the network can see the game traffic, including the room password.
+- Without `relay_room_key` and `relay_password` the game traffic is not encrypted. Steam ids, room names and
+  addresses are always visible to the relay, it needs them to bring the players together.
+- The LAN mode (without relay) is not encrypted, like in the original GBE.
+- The key is only as strong as the text it is made of, use a long one.
 - One relay process uses one CPU core. For more load, run several relays and split the players between them.
 - IPv4 only.
 - Only traffic sent through the Steam networking interfaces goes through the relay. Games that connect to

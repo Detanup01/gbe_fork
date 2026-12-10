@@ -271,6 +271,7 @@ public:
     std::string relay_server{};
     std::string relay_room{};
     std::string relay_password{};
+    std::string relay_room_key{};
 
     //gameserver source query
     bool disable_source_query = false;

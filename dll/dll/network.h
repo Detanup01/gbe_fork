@@ -172,7 +172,7 @@ public:
     void addListenId(CSteamID id);
     void setAppID(uint32 appid);
     // NAT hole punching / relay, server = "host:port"
-    void setRelay(const std::string &server, const std::string &room, const std::string &password);
+    void setRelay(const std::string &server, const std::string &room, const std::string &password, const std::string &room_key);
     void Run();
 
     // send to a specific user, set_dest_id() must be called

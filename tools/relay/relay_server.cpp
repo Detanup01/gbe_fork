@@ -1,5 +1,5 @@
 // GBE relay server
-// - clients (the emulator) register with steam ids, appid, room and optional password
+// - clients (the emulator) register with steam ids, appid, room and an optional password
 // - the relay tells every client its public address and the other clients in the same group (appid + room)
 // - the clients use that to hole punch to each other, and send through the relay (RELAY packets) until that works
 //
@@ -10,7 +10,9 @@
 // - an id can only be taken over from another address with the same (secret) auth token
 // - limits for clients in total / per IP / per group, relay bandwidth per client and in total,
 //   and registrations per IP
-// No encryption: the relay and the network can see the traffic.
+// - the password is never sent, clients prove that they know it (register_proof)
+// The traffic between the players is end-to-end encrypted when they share a key (relay_room_key, or relay_password),
+// the relay only forwards it. Without a key it is plain, then the relay and the network can see it.
 //
 // usage: gbe_relay [options], see print_help()
 
@@ -315,8 +317,10 @@ static void handle_register(relay_proto::Reader &r, const Endpoint &from, clock_
         if (i < relay_proto::MAX_IDS_PER_PEER) entry.ids.push_back(id);
     }
     std::string room = r.str();
-    std::string password = r.str();
+    const char *proof = r.rest();
+    for (size_t i = 0; i < relay_proto::PROOF_SIZE; ++i) r.u8();
     if (!r.good() || !entry.primary_id) return;
+    const std::string proof_bytes(proof, relay_proto::PROOF_SIZE);
 
     uint64_t cookie = r.u64();
     uint64_t auth_token = r.u64();
@@ -334,7 +338,8 @@ static void handle_register(relay_proto::Reader &r, const Endpoint &from, clock_
         return;
     }
 
-    if (!cfg.password.empty() && password != cfg.password) {
+    if (!cfg.password.empty() &&
+        !relay_proto::same_secret(proof_bytes, relay_proto::register_proof(cfg.password, cookie, entry.primary_id, entry.session, appid, room))) {
         send_denied(from, "wrong password");
         return;
     }
@@ -611,7 +616,18 @@ int main(int argc, char **argv)
             auto now = clock_type::now();
 
             relay_proto::Reader r(buffer.data(), (size_t)len);
-            if (!r.good()) continue;
+            if (!r.good()) {
+                // an older emulator, tell it in its own protocol version (REGISTER_DENIED kept its layout)
+                if (len > (int)relay_proto::HEADER_SIZE && relay_proto::is_relay_packet(buffer.data(), (size_t)len) &&
+                    (uint8_t)buffer[3] < relay_proto::VERSION && buffer[4] == relay_proto::REGISTER) {
+                    relay_proto::Writer w(relay_proto::REGISTER_DENIED);
+                    w.str("update GBE (relay protocol 2)"); // shorter than any old REGISTER, no amplification
+                    std::vector<char> pkt = w.data();
+                    pkt[3] = buffer[3];
+                    send_to(from, pkt);
+                }
+                continue;
+            }
             switch (r.type()) {
             case relay_proto::REGISTER: handle_register(r, from, now); break;
             case relay_proto::RELAY: handle_relay(r, from, now); break;
