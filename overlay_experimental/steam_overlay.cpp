@@ -268,6 +268,7 @@ Steam_Overlay::Steam_Overlay(Settings* settings, Local_Storage *local_storage, S
     }
 
     this->network->setCallback(CALLBACK_ID_STEAM_MESSAGES, settings->get_local_steam_id(), &Steam_Overlay::overlay_networking_callback, this);
+    this->network->setCallback(CALLBACK_ID_SETTINGS_SYNC, settings->get_local_steam_id(), &Steam_Overlay::overlay_networking_callback, this);
     this->run_every_runcb->add(&Steam_Overlay::overlay_run_callback, this);
 }
 
@@ -278,6 +279,7 @@ Steam_Overlay::~Steam_Overlay()
     UnSetupOverlay();
 
     this->network->rmCallback(CALLBACK_ID_STEAM_MESSAGES, settings->get_local_steam_id(), &Steam_Overlay::overlay_networking_callback, this);
+    this->network->rmCallback(CALLBACK_ID_SETTINGS_SYNC, settings->get_local_steam_id(), &Steam_Overlay::overlay_networking_callback, this);
     this->run_every_runcb->remove(&Steam_Overlay::overlay_run_callback, this);
 }
 
@@ -385,6 +387,7 @@ void Steam_Overlay::create_fonts()
         font_builder.AddText(ach.title.c_str());
         font_builder.AddText(ach.description.c_str());
     }
+    add_gbe_settings_font_text();
     for (int i = 0; i < TRANSLATION_NUMBER_OF_LANGUAGES; i++) {
         font_builder.AddText(translationChat[i]);
         font_builder.AddText(translationCopyId[i]);
@@ -897,6 +900,12 @@ void Steam_Overlay::build_friend_context_menu(Friend const& frd, friend_window_s
                     has_friend_action.push(frd);
                 }
             }
+        }
+
+        // compare our settings with this friend's, steam_overlay_settings.cpp
+        if (gbe_compare_button()) {
+            close_popup = true;
+            gbe_start_compare(frd.id(), frd.name());
         }
 
         if (close_popup || invite_all_friends_clicked) {
@@ -2007,6 +2016,11 @@ void Steam_Overlay::render_main_window()
             if (ImGui::Button(translationSettings[current_language])) {
                 show_settings = !show_settings;
             }
+            ImGui::SameLine();
+            // all emu settings, steam_overlay_settings.cpp
+            if (gbe_settings_button()) {
+                show_gbe_settings = !show_gbe_settings;
+            }
         }
         
         ImGui::Spacing();
@@ -2362,6 +2376,8 @@ void Steam_Overlay::render_main_window()
 
             ImGui::End();
         }
+
+        render_gbe_settings_window();
 
         // we have a url to open/display
         if (show_url.size()) {
@@ -2941,6 +2957,7 @@ void Steam_Overlay::steam_run_callback()
     }
 
     steam_run_callback_update_my_lobby();
+    gbe_send_compare_request();
 
     // if variable == true, then set it to false and return true (because state was changed) in that case
     bool yes_clicked = true;
@@ -2977,6 +2994,11 @@ void Steam_Overlay::steam_run_callback()
 // -- steam networking callbacks --
 void Steam_Overlay::networking_msg_received(Common_Message *msg)
 {
+    if (msg->has_settings_sync()) {
+        gbe_compare_response(msg);
+        return;
+    }
+
     if (msg->has_steam_messages()) {
         std::lock_guard<std::recursive_mutex> lock(overlay_mutex);
 

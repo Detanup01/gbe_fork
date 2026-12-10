@@ -285,6 +285,41 @@ Alternatively, you can use the dedicated tool `lobby_connect` to join a game lob
 
 ---
 
+## Overlay settings editor:
+**Note: at the moment this feature is only enabled in the experimental builds**
+---
+
+The button `GBE settings` in the overlay opens a window to edit every setting of the emu:
+* one tab per `configs.*.ini` file with every known key (type, description and default come from the files in `steam_settings.EXAMPLE`)  
+  keys only found in your files are shown too, `[app::dlcs]`, `[app::paths]` and the cloud save folders are editable key/value lists
+* the list files (`depots.txt`, `supported_languages.txt`, `auto_accept_invite.txt`, ...) as plain text
+* the column `Source` shows where the value comes from: `local_save`, `local` (the `steam_settings` folder beside the dll), `global` (`GSE Saves/settings`) or `default`  
+  the emu uses them in this order, `local_save` overrides everything and the global folder is ignored while `local_save` is used
+* `Take over locally` copies a global value into the local folder, `Take over all global values locally` does it for all of them
+* `Reset` removes the local value, then the global value or the default applies
+
+Every change is written to the local `steam_settings` folder and **applies after restarting the game**, the emu reads its settings only once.  
+Writing fails if the game folder is read-only (e.g. inside `Program Files`), the window shows the error.
+
+### Export / Import
+`Export as zip` writes the effective settings, the list files and the data files (`achievements.json`, `stats.json`, `items.json`, `default_items.json`, `mods.json`, `branches.json`, `steam_interfaces.txt`) into  
+`GSE Saves/exports/gbe_settings_<appid>_<date>.zip`, together with a `manifest.json` (app ID, date, size and SHA-256 of every file).  
+The SteamID, account name and auth ticket are left out unless you tick the box.
+
+To import, put a zip into `GSE Saves/imports/` and select it in the overlay. The window shows every value or file that would change.  
+The zip is rejected if a file does not match its hash in the manifest or has an unknown name. ini values are merged into your local files, list and data files are replaced.  
+Before importing, the touched local files are backed up into `GSE Saves/settings_backups/<date>/`.
+
+### Compare with a friend
+Right click a friend and choose `Compare settings` (or use the tab `Compare with a friend`).  
+The friend's emu answers with its effective settings, the window lists every difference and `Take over` / `Take over all` copies the friend's values into your local folder.  
+The SteamID, account name and auth ticket are never sent or compared. Data files are compared by hash only, share them with export/import.  
+The friend needs a GBE version with this feature, the overlay is not required on their side.
+
+If an `.EXAMPLE.ini` file changes, run `python tools/settings_schema/generate_settings_schema.py` to update the embedded copy in `dll/settings_schema_data.hpp`.
+
+---
+
 ## Overlay notifications sounds:
 **Note: at the moment this feature is only enabled in the experimental builds for Windows only**
 ---
