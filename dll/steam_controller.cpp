@@ -296,6 +296,7 @@ bool Steam_Controller::Shutdown()
     rumble_thread_data = nullptr;
     GamepadShutdown();
     initialized = false;
+    device_callbacks = false;
     reported_devices = 0;
     reported_configs = 0;
     return true;
