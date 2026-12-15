@@ -60,17 +60,19 @@ public:
 
     static int get_file_data(const std::string &full_path, char *data, unsigned int max_length, unsigned int offset=0);
     static int store_file_data(std::string folder, std::string file, const char *data, unsigned int length);
-    
+
     static std::vector<std::string> get_filenames_path(std::string path);
     static std::vector<std::string> get_folders_path(std::string path);
 
     static void set_saves_folder_name(std::string_view str);
     static const std::string& get_saves_folder_name();
 
+    static std::string get_normalized_filename(std::string file);
+
 private:
     std::string save_directory{};
     std::string appid{}; // game appid
-    
+
 public:
     Local_Storage(const std::string &save_directory);
 
