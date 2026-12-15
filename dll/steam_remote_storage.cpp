@@ -128,11 +128,20 @@ Steam_Remote_Storage::Steam_Remote_Storage(class Settings *settings, class Ugc_R
 
     // initialize current quota usage... (via recalc)
     this->recalculate_quota_usage();
+
+    // populate the auxiliary information about our files...
+    // (READ FROM PERSISTED INFO FROM PREVIOUS EMULATOR LAUNCH, OR USE DEFAULTS...)
+    // TO-DO!!!
 }
 
 Steam_Remote_Storage::~Steam_Remote_Storage()
 {
 	this->run_every_runcb->remove(&Steam_Remote_Storage::steam_run_every_runcb, this);
+
+	// store all our auxiliary information to persist on next emulator launch..
+	// TO-DO!!!
+
+	this->destroy_all_aux_file_info(); // memory cleanup...
 }
 
 // NOTE
@@ -306,7 +315,12 @@ bool Steam_Remote_Storage::FileForget( const char *pchFile )
     std::lock_guard<std::recursive_mutex> lock(global_mutex);
     if (!pchFile || !pchFile[0]) return false;
 
-    return true;
+    if (auto* aux_nfo = this->find_file_aux_info(pchFile); aux_nfo != nullptr && aux_nfo->persisted_in_cloud) {
+        aux_nfo->persisted_in_cloud = false;
+        return true;
+    }
+
+    return false;
 }
 
 bool Steam_Remote_Storage::FileDelete( const char *pchFile )
@@ -351,7 +365,14 @@ bool Steam_Remote_Storage::SetSyncPlatforms( const char *pchFile, ERemoteStorage
     std::lock_guard<std::recursive_mutex> lock(global_mutex);
     if (!pchFile || !pchFile[0]) return false;
 
-    return true;
+    auto* aux_nfo = this->find_file_aux_info(pchFile); // if nullptr, it means no aux info found, which means the file do not exist
+
+    if (aux_nfo != nullptr) {
+        aux_nfo->synced_on_platforms = eRemoteStoragePlatform;
+        return true;
+    }
+
+    return false;
 }
 
 
@@ -428,7 +449,12 @@ bool Steam_Remote_Storage::FilePersisted( const char *pchFile )
     std::lock_guard<std::recursive_mutex> lock(global_mutex);
     if (!pchFile || !pchFile[0]) return false;
 
-    return local_storage->file_exists(Local_Storage::remote_storage_folder, pchFile);
+    // return local_storage->file_exists(Local_Storage::remote_storage_folder, pchFile);
+
+    if (auto* aux_nfo = this->find_file_aux_info(pchFile); aux_nfo != nullptr)
+        return aux_nfo->persisted_in_cloud;
+
+    return false;
 }
 
 int32 Steam_Remote_Storage::GetFileSize( const char *pchFile )
@@ -454,7 +480,13 @@ ERemoteStoragePlatform Steam_Remote_Storage::GetSyncPlatforms( const char *pchFi
     PRINT_DEBUG("'%s'", pchFile);
     std::lock_guard<std::recursive_mutex> lock(global_mutex);
 
-    return k_ERemoteStoragePlatformAll;
+    auto* aux_nfo = this->find_file_aux_info(pchFile);
+
+    if (aux_nfo != nullptr) {
+        return aux_nfo->synced_on_platforms;
+    }
+
+    return k_ERemoteStoragePlatformNone;
 }
 
 
