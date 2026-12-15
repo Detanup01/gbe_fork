@@ -554,6 +554,11 @@ static std::string desanitize_file_name(std::string name)
     return name;
 }
 
+static std::string Local_Storage::get_normalized_filename(std::string file)
+{
+    return sanitize_file_name(file);
+}
+
 Local_Storage::Local_Storage(const std::string &save_directory)
 {
     this->save_directory = save_directory;
@@ -788,7 +793,7 @@ bool Local_Storage::iterate_file(std::string folder, int index, std::string &out
 {
     output_filename.clear();
     if (output_size) *output_size = 0;
-    
+
     if (folder.size() && folder.back() != *PATH_SEPARATOR) {
         folder.append(PATH_SEPARATOR);
     }
