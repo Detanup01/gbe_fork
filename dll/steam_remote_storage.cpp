@@ -315,7 +315,12 @@ bool Steam_Remote_Storage::FileDelete( const char *pchFile )
     std::lock_guard<std::recursive_mutex> lock(global_mutex);
     if (!pchFile || !pchFile[0]) return false;
 
-    return local_storage->file_delete(Local_Storage::remote_storage_folder, pchFile);
+    const bool success =  local_storage->file_delete(Local_Storage::remote_storage_folder, pchFile);
+
+    if (success)
+        this->recalculate_quota_usage();
+
+    return success;
 }
 
 STEAM_CALL_RESULT( RemoteStorageFileShareResult_t )
