@@ -554,7 +554,7 @@ static std::string desanitize_file_name(std::string name)
     return name;
 }
 
-static std::string Local_Storage::get_normalized_filename(std::string file)
+std::string Local_Storage::get_normalized_filename(std::string file)
 {
     return sanitize_file_name(file);
 }
