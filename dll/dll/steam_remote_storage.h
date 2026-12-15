@@ -19,6 +19,7 @@
 #define __INCLUDED_STEAM_REMOTE_STORAGE_H__
 
 #include "base.h"
+#include "local_storage.h"
 #include "ugc_remote_storage_bridge.h"
 #include "common_helpers/forgettable_memory.hpp"
 
@@ -102,6 +103,89 @@ private:
     std::pair<bool, uint64> get_file_current_quota_usage(const char* pchFile);
     bool would_file_write_surpass_limits(const char* pchFile, uint64 data_length);
     void recalculate_quota_usage();
+
+    struct auxiliary_file_info_t {
+        // defaults on a file's first creation
+        bool persisted_in_cloud = true;
+        ERemoteStoragePlatform synced_on_platforms = k_ERemoteStoragePlatformAll;
+    };
+
+    struct auxiliary_file_info_entry_t {
+        std::vector<std::string> file_identity_by_path_parts;
+        auxiliary_file_info_t* info;
+    };
+
+    std::vector<auxiliary_file_info_entry_t> aux_file_info;
+    std::unordered_map<std::string, auxiliary_file_info_t*> fast_lut_aux_file_info;
+
+    // how should we handle parent-directory traversals (using ".." in a portion of the filename like ../../)
+    inline std::vector<std::string> decompose_file_into_identity(const std::string& file) {
+        std::vector<std::string> parts;
+
+        // loop through file and decompose it into its parts
+        // the parts are designated by the non inclusive interval of positions between path separators (the path separators are not included in said intervals...)
+        // TO-DO!!!
+
+        // remove empty parts (where no space was between path separators...)
+        // and identity path directives (".")
+        for (auto it = parts.begin(); it != parts.end())
+            if (it->empty() || *it == ".")
+                it = parts.erase(it);
+            else it++;
+
+        return parts;
+    }
+
+    inline auxiliary_file_info_t* find_file_aux_info(std::string file) {
+
+        // if the file don't exist... we cant fetch it!
+        if (!this->local_storage->file_exists(Local_Storage::remote_storage_folder, file))
+            return nullptr;
+
+        if (this->fast_lut_aux_file_info.count(file) == 0) {
+            // we cannot take the fast path...
+
+            const std::vector<std::string> file_identity_parts = this->decompose_file_into_identity(file);
+
+            auto found = std::find_if(this->aux_file_info.begin(), this->aux_file_info.end(), [&file_identity_parts](const auto& afie) -> bool {
+                if (afie.file_identity_by_path_parts == file_identity_parts)
+                    return true;
+                return false;
+            });
+
+
+            if (found != this->aux_file_info.end()) {
+                // our info already existed... it just was not available in our fast LUT
+                this->fast_lut_aux_info[file] = found->info;
+                return found->info;
+            } else {
+                // we need to instantiate our info...
+                auxiliary_file_info_entry_t afie;
+                afie.file_identity_by_path_parts = file_identity_parts;
+                auto* ptoinfo = new auxiliary_file_info_t();
+                afie.info = ptoinfo;
+
+                this->aux_file_info.push_back(afie); // add it in...
+
+                // now make sure fast lut path is available later...
+                this->fast_lut_aux_file_info[file] = ptoinfo;
+
+                return ptoinfo;
+            }
+        }
+
+        // fast path...
+        return this->fast_lut_aux_info[file];
+    }
+
+    inline void destroy_all_aux_file_info() {
+        this->fast_lut_aux_file_info.clear();
+
+        for (auto& afie : this->aux_file_info)
+            delete afie.info;
+
+        this->aux_file_info.clear();
+    }
 
     // file write batching...
     struct batch_write_operation_t {
