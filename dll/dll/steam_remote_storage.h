@@ -176,7 +176,7 @@ private:
 
             if (found != this->aux_file_info.end()) {
                 // our info already existed... it just was not available in our fast LUT
-                this->fast_lut_aux_info[file] = found->info;
+                this->fast_lut_aux_file_info[file] = found->info;
                 return found->info;
             } else {
                 // we need to instantiate our info...
@@ -195,7 +195,7 @@ private:
         }
 
         // fast path...
-        return this->fast_lut_aux_info[file];
+        return this->fast_lut_aux_file_info[file];
     }
 
     inline void destroy_all_aux_file_info() {
