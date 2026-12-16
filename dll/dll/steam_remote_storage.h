@@ -166,7 +166,7 @@ private:
 
         // remove empty parts (where no space was between path separators...)
         // and identity path directives (".")
-        for (auto it = parts.begin(); it != parts.end())
+        for (auto it = parts.begin(); it != parts.end(); )
             if (it->empty() || *it == ".")
                 it = parts.erase(it);
             else it++;
