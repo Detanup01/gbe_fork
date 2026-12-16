@@ -113,6 +113,23 @@ private:
     struct auxiliary_file_info_entry_t {
         std::vector<std::string> file_identity_by_path_parts;
         auxiliary_file_info_t* info;
+
+        // this recomposed form can be decomposed as well...
+        std::string recompose_identity_as_universal() const {
+            std::string ret;
+
+            if (!this->file_identity_by_path_parts.empty() && this->file_identity_by_path_parts.size() > 0) {
+                const std::size_t final_index = this->file_identity_by_path_parts.size() - static_cast<std::size_t>(1);
+                for (std::size_t i = 0; i < this->file_identity_by_path_parts.size(); i++)
+                {
+                    ret += this->file_identity_by_path_parts[i];
+                    if (i != final_index) // we need path separators between everything except the last...
+                        ret += "/";
+                }
+            }
+
+            return ret;
+        }
     };
 
     std::vector<auxiliary_file_info_entry_t> aux_file_info;

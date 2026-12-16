@@ -133,7 +133,13 @@ Steam_Remote_Storage::Steam_Remote_Storage(class Settings *settings, class Ugc_R
     // (READ FROM PERSISTED INFO FROM PREVIOUS EMULATOR LAUNCH, OR USE DEFAULTS...)
     // TO-DO!!!
     // for first step we load in defaults...
+    // this step isn't needed probably tbh...
+
     // second step we load in persistent emu state...
+    const unsigned int cloud_json_size = this->local_storage->data_settings_size("cloud.json");
+    char* cloud_json_data = new char[cloud_json_size];
+
+    delete[] cloud_json_data;
 }
 
 Steam_Remote_Storage::~Steam_Remote_Storage()
@@ -141,7 +147,56 @@ Steam_Remote_Storage::~Steam_Remote_Storage()
 	this->run_every_runcb->remove(&Steam_Remote_Storage::steam_run_every_runcb, this);
 
 	// store all our auxiliary information to persist on next emulator launch..
-	// TO-DO!!!
+	// format:
+	// {
+	//      "aux_file_info": [
+	//          {
+	//              "identity": "recomposed/identity/path",
+	//              "remotely_stored": false/true,
+	//              "sync": -1/integer,
+	//              "fast": [
+	//                  "short_hand_pchFile1",
+	//                  "short_hand_pchFile2",
+	//                  ...
+	//              ]
+	//          },
+	//          ...
+	//      ]
+	// }
+	{
+    	{
+        	nlohmann::json cloud_settings = nlohmann::json::object();
+         	{
+                 std::vector<nlohmann::object> aux_file_infos;
+
+                 for (const auto& afi : this->aux_file_info) {
+             	    nlohmann::object afi_j = nlohmann::json::object();
+
+             		afi_j["identity"] = afi.recompose_identity_as_universal();
+             		afi_j["remotely_shared"] = afi.info->persisted_in_cloud;
+             		afi_j["sync"] = afi.info->synced_on_platforms;
+
+             		std::vector<nlohmann::object> fast_paths;
+
+             		for (const auto& flute : this->fast_lut_aux_file_info)
+             		    if (flute.second == afi.info) {
+             				nlohmann::object fast_entry = nlohmann::json::object();
+             				fast_entry["short_hand"] = flute.first;
+             				fast_paths.push_back(fast_entry);
+             			}
+
+             		afi_j["fast"] = nlohmann::json::array(fast_paths);
+
+             		aux_file_infos.push_back(afi_j);
+             	}
+
+                 cloud_settings["aux_file_info"] = aux_file_infos;
+         	}
+
+            const auto serialized_cloud_settings = cloud_settings.dump();
+            this->local_storage->store_data_settings("cloud.json", serialized_cloud_settings.c_str(), serialized_cloud_settings.length());
+    	}
+	}
 
 	this->destroy_all_aux_file_info(); // memory cleanup...
 }
