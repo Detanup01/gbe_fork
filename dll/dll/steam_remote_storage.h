@@ -120,11 +120,31 @@ private:
 
     // how should we handle parent-directory traversals (using ".." in a portion of the filename like ../../)
     inline std::vector<std::string> decompose_file_into_identity(const std::string& file) {
+        std::string sanited = Local_Storage::get_normalized_filename(file);
+
         std::vector<std::string> parts;
 
         // loop through file and decompose it into its parts
         // the parts are designated by the non inclusive interval of positions between path separators (the path separators are not included in said intervals...)
         // TO-DO!!!
+        std::size_t curBegin = 0;
+        std::size_t curEnd = 0;
+        for (char c : sanited) {
+            if (c == '/' || c == '\\') // we hit path separator
+            {
+                std::size_t charCount = curEnd - curBegin; // how many characters...
+
+                parts.push_back(sanited.substr(curBegin, charCount));
+
+                curEnd++;
+                curBegin = curEnd;
+            }
+
+            curEnd++;
+        }
+        // now any straggler at the end...
+        if (curBegin < sanited.length())
+            parts.push_back(sanited.substr(curBegin, curEnd - curBegin));
 
         // remove empty parts (where no space was between path separators...)
         // and identity path directives (".")
@@ -181,8 +201,10 @@ private:
     inline void destroy_all_aux_file_info() {
         this->fast_lut_aux_file_info.clear();
 
-        for (auto& afie : this->aux_file_info)
+        for (auto& afie : this->aux_file_info) {
             delete afie.info;
+            afie.info = nullptr;
+        }
 
         this->aux_file_info.clear();
     }

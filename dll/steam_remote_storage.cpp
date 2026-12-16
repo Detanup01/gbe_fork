@@ -132,6 +132,8 @@ Steam_Remote_Storage::Steam_Remote_Storage(class Settings *settings, class Ugc_R
     // populate the auxiliary information about our files...
     // (READ FROM PERSISTED INFO FROM PREVIOUS EMULATOR LAUNCH, OR USE DEFAULTS...)
     // TO-DO!!!
+    // for first step we load in defaults...
+    // second step we load in persistent emu state...
 }
 
 Steam_Remote_Storage::~Steam_Remote_Storage()
@@ -203,8 +205,13 @@ bool Steam_Remote_Storage::FileWrite( const char *pchFile, const void *pvData, i
     if (data_stored > 0) // recalc only if needed.
         this->recalculate_quota_usage();
 
+    bool success = data_stored == cubData;
+
+    if (auto* aux_nfo = this->find_file_aux_info(pchFile); aux_nfo != nullptr && success)
+        aux_nfo->persisted_in_cloud = true;
+
     PRINT_DEBUG("%i, %u", data_stored, data_stored == cubData);
-    return data_stored == cubData;
+    return success;
 }
 
 int32 Steam_Remote_Storage::FileRead( const char *pchFile, void *pvData, int32 cubDataToRead )
@@ -239,6 +246,9 @@ SteamAPICall_t Steam_Remote_Storage::FileWriteAsync( const char *pchFile, const 
         const int data_stored = local_storage->store_data(Local_Storage::remote_storage_folder, pchFile, (char* )pvData, cubData);
 
         bool success = data_stored == cubData;
+
+        if (auto* aux_nfo = this->find_file_aux_info(pchFile); aux_nfo != nullptr && success)
+            aux_nfo->persisted_in_cloud = true; // file writes cause the file to be persisted in cloud...
 
         if (data_stored > 0) this->recalculate_quota_usage(); // recalculate only if needed...
 
@@ -331,8 +341,29 @@ bool Steam_Remote_Storage::FileDelete( const char *pchFile )
 
     const bool success =  local_storage->file_delete(Local_Storage::remote_storage_folder, pchFile);
 
-    if (success)
+    if (success) {
         this->recalculate_quota_usage();
+
+        if (auto* aux_nfo = this->find_file_aux_info(pchFile); aux_nfo != nullptr) {
+            // we must now remove any aux info records of this...
+
+            // remove from fast lut
+            for (auto it = this->fast_lut_aux_file_info.begin(); it != this->fast_lut_aux_file_info.end(); )
+                if (it->second == aux_nfo)
+                    it = this->fast_lut_aux_file_info.erase(it);
+                else it++;
+
+            // remove from aux info records now completely... and free memory...
+            auto found = std::find_if(this->aux_file_info.begin(), this->aux_file_info.end(), [aux_nfo](const auto& afiit) -> bool { return afiit.info == aux_nfo; });
+            if (found != this->aux_file_info.end()) {
+                delete aux_nfo;
+                found->info = nullptr;
+
+                this->aux_file_info.erase(found);
+            }
+        }
+    }
+
 
     return success;
 }
@@ -1429,13 +1460,19 @@ bool Steam_Remote_Storage::EndFileWriteBatch()
     if (!this->batch_in_progress)
         return false; // no batch in progress currently
 
+
+    // set batch in progress to false so it ends
+    // so our calls to FileWrite do not just add more to the queue
+    // and cause problems
+    this->batch_in_progress = false;
+
     for (const auto& write_op : this->write_batches)
         this->FileWrite(write_op.pchFile.c_str(), write_op.data.data(), write_op.data_len);
 
     // end batch
     this->write_batches.clear();
     this->current_batch_total_data = 0;
-    this->batch_in_progress = true;
+
 
     return true;
 }
