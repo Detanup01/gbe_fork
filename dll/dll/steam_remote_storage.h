@@ -126,7 +126,6 @@ private:
 
         // loop through file and decompose it into its parts
         // the parts are designated by the non inclusive interval of positions between path separators (the path separators are not included in said intervals...)
-        // TO-DO!!!
         std::size_t curBegin = 0;
         std::size_t curEnd = 0;
         for (char c : sanited) {
@@ -134,7 +133,8 @@ private:
             {
                 std::size_t charCount = curEnd - curBegin; // how many characters...
 
-                parts.push_back(sanited.substr(curBegin, charCount));
+                if (charCount > 0)
+                    parts.push_back(sanited.substr(curBegin, charCount));
 
                 curEnd++;
                 curBegin = curEnd;
@@ -144,7 +144,8 @@ private:
         }
         // now any straggler at the end...
         if (curBegin < sanited.length())
-            parts.push_back(sanited.substr(curBegin, curEnd - curBegin));
+            if (const std::size_t charCount = curEnd - curBegin; charCount > 0)
+                parts.push_back(sanited.substr(curBegin, charCount));
 
         // remove empty parts (where no space was between path separators...)
         // and identity path directives (".")
@@ -152,6 +153,8 @@ private:
             if (it->empty() || *it == ".")
                 it = parts.erase(it);
             else it++;
+
+        parts.shrink_to_fit(); // will not be getting altered anymore... save on memory!
 
         return parts;
     }
