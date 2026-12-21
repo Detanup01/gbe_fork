@@ -1554,15 +1554,16 @@ void Steam_Friends::Callback(Common_Message *msg)
         if (msg->friend_messages().type() == Friend_Messages::GAME_INVITE) {
             PRINT_DEBUG("Got Game Invite");
             //TODO: I'm pretty sure that the user should accept the invite before this is posted but we do like above
-            Friend *f = find_friend((uint64)msg->source_id());
-            if (!f) {
-                // same as lobby invites: ignore invites from unknown peers
-                PRINT_DEBUG("[X] game invite from unknown peer %llu", (unsigned long long)msg->source_id());
-            }
-            else if (overlay->Ready() && !settings->hasOverlayAutoAcceptInviteFromFriend(msg->source_id()))
+            if (overlay->Ready() && !settings->hasOverlayAutoAcceptInviteFromFriend(msg->source_id()))
             {
                 // Then we will handle it !
-                overlay->SetRichInvite(*f, msg->friend_messages().connect_str().c_str());
+                Friend *f = find_friend((uint64)msg->source_id());
+                if (f) {
+                    overlay->SetRichInvite(*f, msg->friend_messages().connect_str().c_str());
+                } else {
+                    // the overlay can only show invites of known friends
+                    PRINT_DEBUG("[X] game invite from unknown peer %llu", (unsigned long long)msg->source_id());
+                }
             }
             else
             {

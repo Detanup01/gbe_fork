@@ -833,9 +833,8 @@ void Steam_Overlay::show_test_achievement()
     if (achievements.size()) {
         size_t rand_idx = common_helpers::rand_number(achievements.size() - 1);
         auto &rand_ach = achievements[rand_idx];
-        bool achieved = rand_idx < (achievements.size() / 2);
-        // force upload to GPU if the pagination is request-based
-        try_load_ach_icon(rand_ach, achieved, settings->paginated_achievements_icons == 0);
+        // process_achievement_queue() loads the icon, it needs the name for that
+        ach.name = rand_ach.name;
         ach.icon = rand_ach.icon;
         ach.icon_gray = rand_ach.icon_gray;
     }
@@ -1622,7 +1621,11 @@ void Steam_Overlay::process_achievement_queue()
             // Show the notification
             bool achieved = !scheduled_ach.for_progress;
             // force upload to GPU if the pagination is request-based
-            try_load_ach_icon(scheduled_ach.ach, achieved, settings->paginated_achievements_icons == 0);
+            auto icon_result = try_load_ach_icon(scheduled_ach.ach, achieved, settings->paginated_achievements_icons == 0);
+            // nothing else loads the icon once the notification is shown, so keep it queued and retry next frame,
+            // but don't hold the notification back for long
+            constexpr auto max_icon_wait = std::chrono::milliseconds(500);
+            if (icon_result == Ach_Icon_Result::Busy && now - scheduled_ach.scheduled_show_time < max_icon_wait) break;
 
             submit_notification(
                 scheduled_ach.for_progress ? notification_type::achievement_progress : notification_type::achievement,
@@ -1648,36 +1651,37 @@ void Steam_Overlay::process_achievement_queue()
 
 }
 
-bool Steam_Overlay::try_load_ach_icon(Overlay_Achievement &ach, bool achieved, bool upload_new_icon_to_gpu)
+Steam_Overlay::Ach_Icon_Result Steam_Overlay::try_load_ach_icon(Overlay_Achievement &ach, bool achieved, bool upload_new_icon_to_gpu)
 {
-    if (!_renderer) return false;
-    if (settings->paginated_achievements_icons < 0) return false; // no icons are loaded anyway
-    if (!settings->overlay_upload_achs_icons_to_gpu) return false; // don't upload anything to the GPU
+    if (!_renderer) return Ach_Icon_Result::Unavailable;
+    if (settings->paginated_achievements_icons < 0) return Ach_Icon_Result::Unavailable; // no icons are loaded anyway
+    if (!settings->overlay_upload_achs_icons_to_gpu) return Ach_Icon_Result::Unavailable; // don't upload anything to the GPU
 
     auto &icon_rsrc = achieved ? ach.icon : ach.icon_gray;
-    if (icon_rsrc->GetResourceId() != 0) return true;
+    if (icon_rsrc->GetResourceId() != 0) return Ach_Icon_Result::Loaded;
 
     // icons needs to be loaded, but we're not allowed
-    if (!upload_new_icon_to_gpu) return false;
+    if (!upload_new_icon_to_gpu) return Ach_Icon_Result::Unavailable;
 
     int &icon_handle = achieved ? ach.icon_handle : ach.icon_gray_handle;
     if (Settings::UNLOADED_IMAGE_HANDLE == icon_handle) { // not loaded yet
         // the render thread holds overlay_mutex here, while game threads lock global_mutex -> overlay_mutex,
-        // so never block on global_mutex, just retry on a later frame
+        // so never block on global_mutex, the caller retries on a later frame
         std::unique_lock<std::recursive_mutex> lock(global_mutex, std::try_to_lock);
-        if (!lock.owns_lock()) return false;
+        if (!lock.owns_lock()) return Ach_Icon_Result::Busy;
         icon_handle = get_steam_client()->steam_user_stats->get_achievement_icon_handle(ach.name, achieved);
     }
     auto image_info = settings->get_image(icon_handle);
-    if (image_info) {
-        int icon_size = static_cast<int>(settings->overlay_appearance.icon_size);
-        //icon_rsrc->SetAutoLoad(InGameOverlay::ResourceAutoLoad_t::OnUse);
-        icon_rsrc->AttachResource((void*)image_info->data.c_str(), icon_size, icon_size);
+    if (!image_info) return Ach_Icon_Result::Unavailable;
 
-        PRINT_DEBUG("'%s' (result=%i)", ach.name.c_str(), (int)icon_rsrc->GetResourceId() != 0);
-    }
+    int icon_size = static_cast<int>(settings->overlay_appearance.icon_size);
+    //icon_rsrc->SetAutoLoad(InGameOverlay::ResourceAutoLoad_t::OnUse);
+    icon_rsrc->AttachResource((void*)image_info->data.c_str(), icon_size, icon_size);
+    // starts the upload
+    [[maybe_unused]] auto resource_id = icon_rsrc->GetResourceId();
+    PRINT_DEBUG("'%s' (result=%i)", ach.name.c_str(), (int)(resource_id != 0));
 
-    return icon_rsrc->GetResourceId() != 0;
+    return Ach_Icon_Result::Loaded;
 }
 
 // Try to make this function as short as possible or it might affect game's fps.
@@ -2435,11 +2439,6 @@ void Steam_Overlay::load_next_ach_icon()
     // this function only works when icons pagination is active, request-based loading is not supported too (pagination=0)
     if (!settings->overlay_upload_achs_icons_to_gpu || settings->paginated_achievements_icons <= 0 || achievements.empty()) return;
 
-    // try_load_ach_icon() gives up when global_mutex is busy, check it here first so this icon is retried next frame
-    // instead of being skipped until the next round (the mutex is recursive, the inner try_lock then succeeds)
-    std::unique_lock<std::recursive_mutex> lock(global_mutex, std::try_to_lock);
-    if (!lock.owns_lock()) return;
-
     size_t linear_idx = last_loaded_ach_icon / 2; // 2 icons per achievement, 1 achieved, 1 unachieved
     if (linear_idx >= achievements.size()) {
         last_loaded_ach_icon = 0;
@@ -2451,15 +2450,14 @@ void Steam_Overlay::load_next_ach_icon()
 #endif
 
     auto &ach = achievements.at(linear_idx);
+    bool achieved = last_loaded_ach_icon % 2 == 0;
+    // always force upload to GPU in background-loading mode (pagination > 0)
+    auto result = try_load_ach_icon(ach, achieved, true);
+    if (result == Ach_Icon_Result::Busy) return; // same icon again on the next frame
     ++last_loaded_ach_icon;
 
-    bool achieved = last_loaded_ach_icon % 2 != 0;
-    auto &icon_rsrc = achieved ? ach.icon : ach.icon_gray;
-    // always force upload to GPU in background-loading mode (pagination > 0)
-    bool loaded = try_load_ach_icon(ach, achieved, true);
-
 #ifndef EMU_RELEASE_BUILD
-    if (loaded) {
+    if (result == Ach_Icon_Result::Loaded) {
         auto now2 = std::chrono::high_resolution_clock::now();
         auto dd = (unsigned)std::chrono::duration_cast<std::chrono::milliseconds>(now2 - now1).count();
         PRINT_DEBUG("uploaded an achievement icon to GPU in %u ms", dd);
