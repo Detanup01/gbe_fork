@@ -18,7 +18,7 @@
 #include "webui/webui_server.h"
 
 #include "overlay/utf8_utils.h"
-#include "webui/civetweb.h"
+#include "civetweb/civetweb.h"
 #include "webui/webui_assets.h"
 
 #include "json/json.hpp"

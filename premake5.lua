@@ -321,6 +321,10 @@ local detours_files = {
     "libs/detours/**",
 }
 
+local civetweb_files = {
+    "libs/civetweb/**",
+}
+
 
 -- libs to link
 ---------
@@ -858,6 +862,7 @@ project "api_regular"
     }
     removefiles {
         detours_files,
+        civetweb_files,
     }
     -- Windows common source files
     filter { "system:windows", }
@@ -978,7 +983,7 @@ project "api_experimental"
         'libs/detours/uimports.cc',
     }
     -- embedded WebUI (civetweb) build options, scoped to this file only
-    filter { "files:overlay_experimental/webui/civetweb.c" }
+    filter { "files:libs/civetweb/civetweb.c" }
         defines { "USE_WEBSOCKET", "NO_SSL", "NO_CGI", "NO_FILES", "NO_CACHING" }
     filter {} -- reset the filter and remove all active keywords
     -- deps
@@ -1140,7 +1145,7 @@ project "steamclient_experimental"
         'dll/flat.cpp',
     }
     -- embedded WebUI (civetweb) build options, scoped to this file only
-    filter { "files:overlay_experimental/webui/civetweb.c" }
+    filter { "files:libs/civetweb/civetweb.c" }
         defines { "USE_WEBSOCKET", "NO_SSL", "NO_CGI", "NO_FILES", "NO_CACHING" }
     filter {} -- reset the filter and remove all active keywords
     -- deps
@@ -1282,6 +1287,7 @@ project "tool_lobby_connect"
     removefiles {
         "libs/gamepad/**",
         detours_files,
+        civetweb_files,
         'dll/flat.cpp',
     }
     -- Windows x32 common source files
@@ -1776,7 +1782,7 @@ project "test_webui_server"
     files {
         'overlay_experimental/overlay/ui_shared_state.cpp',
         'overlay_experimental/webui/webui_server.cpp',
-        'overlay_experimental/webui/civetweb.c',
+        'libs/civetweb/civetweb.c',
         'tests/webui/test_webui_server.cpp',
         'proto_gen/' .. os_iden .. '/net.pb.cc',
     }
@@ -1784,7 +1790,7 @@ project "test_webui_server"
         'post_build/**',
         'build/deps/**',
     }
-    filter { "files:overlay_experimental/webui/civetweb.c" }
+    filter { "files:libs/civetweb/civetweb.c" }
         defines { "USE_WEBSOCKET", "NO_SSL", "NO_CGI", "NO_FILES", "NO_CACHING" }
     filter {} -- reset the filter and remove all active keywords
     filter { "platforms:x86", }
@@ -1851,6 +1857,7 @@ project "steamclient_regular"
     }
     removefiles {
         detours_files,
+        civetweb_files,
         'dll/flat.cpp',
     }
 
