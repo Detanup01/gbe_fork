@@ -408,6 +408,17 @@ public:
     std::vector<std::string> overlay_screenshot_keys{};
     // minimum time interval between achievement notifications (in milliseconds)
     int achievement_notification_delay_ms = 0;
+    // experimental embedded web UI (alternative to the in-game overlay)
+    bool enable_webui = false;
+    uint16 webui_port = 27860;
+    std::string webui_port_list{};
+    bool webui_bind_lan = false;
+    std::string webui_password{};
+    // true when listen_port was explicitly present in the config (0 allowed)
+    bool webui_port_configured = false;
+    // false when a game-local config overrides [overlay::webui], so we do not
+    // write generated values back into the global config file
+    bool webui_config_from_global = false;
 
     // free weekend
     bool free_weekend = false;

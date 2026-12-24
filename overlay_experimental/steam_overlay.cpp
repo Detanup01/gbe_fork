@@ -104,12 +104,6 @@ void Steam_Overlay::overlay_run_callback(void* object)
     _this->steam_run_callback();
 }
 
-void Steam_Overlay::overlay_networking_callback(void* object, Common_Message* msg)
-{
-    Steam_Overlay* _this = reinterpret_cast<Steam_Overlay*>(object);
-    _this->networking_msg_received(msg);
-}
-
 void Steam_Overlay::parse_key_combo()
 {
     static const std::unordered_map<InGameOverlay::ToggleKey, std::string_view> KEYS_MAP {
@@ -208,7 +202,7 @@ void Steam_Overlay::parse_screenshot_key_combo()
     }
 }
 
-Steam_Overlay::Steam_Overlay(Settings* settings, Local_Storage *local_storage, SteamCallResults* callback_results, SteamCallBacks* callbacks, RunEveryRunCB* run_every_runcb, Networking* network, PlaytimeCounter* playtime_counter) :
+Steam_Overlay::Steam_Overlay(Settings* settings, Local_Storage *local_storage, SteamCallResults* callback_results, SteamCallBacks* callbacks, RunEveryRunCB* run_every_runcb, Networking* network, PlaytimeCounter* playtime_counter, UiSharedState* shared_state) :
     settings(settings),
     local_storage(local_storage),
     callback_results(callback_results),
@@ -216,7 +210,8 @@ Steam_Overlay::Steam_Overlay(Settings* settings, Local_Storage *local_storage, S
     run_every_runcb(run_every_runcb),
     network(network),
     playtime_counter(playtime_counter),
-    stats(Steam_Overlay_Stats(settings))
+    stats(Steam_Overlay_Stats(settings)),
+    ui_state(shared_state)
 {
     // don't even bother initializing the overlay
     if (settings->disable_overlay) return;
@@ -267,17 +262,13 @@ Steam_Overlay::Steam_Overlay(Settings* settings, Local_Storage *local_storage, S
         ++i;
     }
 
-    this->network->setCallback(CALLBACK_ID_STEAM_MESSAGES, settings->get_local_steam_id(), &Steam_Overlay::overlay_networking_callback, this);
     this->run_every_runcb->add(&Steam_Overlay::overlay_run_callback, this);
 }
 
 Steam_Overlay::~Steam_Overlay()
 {
     if (settings->disable_overlay) return;
-
     UnSetupOverlay();
-
-    this->network->rmCallback(CALLBACK_ID_STEAM_MESSAGES, settings->get_local_steam_id(), &Steam_Overlay::overlay_networking_callback, this);
     this->run_every_runcb->remove(&Steam_Overlay::overlay_run_callback, this);
 }
 
@@ -682,8 +673,16 @@ void Steam_Overlay::notify_sound_user_invite(friend_window_state& friend_state)
 {
     if (settings->disable_overlay_friend_notification) return;
 
-    if (!(friend_state.window_state & window_state_show)) {
-        friend_state.window_state |= window_state_need_attention;
+    bool show_attention = false;
+    {
+        std::lock_guard<std::recursive_mutex> lock(ui_state->mutex);
+        if (!(friend_state.window_state & window_state_show)) {
+            friend_state.window_state |= window_state_need_attention;
+            show_attention = true;
+        }
+    }
+
+    if (show_attention) {
 #ifdef __WINDOWS__
         auto wav_data = wav_files.find("overlay_friend_notification.wav");
         if (wav_files.end() != wav_data && wav_data->second.size()) {
@@ -879,10 +878,9 @@ void Steam_Overlay::build_friend_context_menu(Friend const& frd, friend_window_s
             // user clicked on "invite to game"
             std::string translationInvite_tmp(translationInvite[current_language]);
             translationInvite_tmp.append("##PopupInviteToGame");
-            if (i_have_lobby && ImGui::Button(translationInvite_tmp.c_str())) {
+            if (ui_state->i_have_lobby && ImGui::Button(translationInvite_tmp.c_str())) {
                 close_popup = true;
-                state.window_state |= window_state_invite;
-                has_friend_action.push(frd);
+                ui_state->request_invite_friend(frd.id());
             }
 
             // user clicked on "accept game invite"
@@ -892,14 +890,13 @@ void Steam_Overlay::build_friend_context_menu(Friend const& frd, friend_window_s
                 close_popup = true;
                 // don't bother adding this friend if the button "invite all" was clicked
                 // we will send them the invitation later in Steam_Overlay::steam_run_callback()
-                if (!invite_all_friends_clicked) {
-                    state.window_state |= window_state_join;
-                    has_friend_action.push(frd);
+                if (!ui_state->invite_all_friends_clicked) {
+                    ui_state->request_join_friend(frd.id());
                 }
             }
         }
 
-        if (close_popup || invite_all_friends_clicked) {
+        if (close_popup || ui_state->invite_all_friends_clicked) {
             ImGui::CloseCurrentPopup();
         }
 
@@ -936,8 +933,7 @@ void Steam_Overlay::build_friend_window(Friend const& frd, friend_window_state& 
             ImGui::LabelText("##label", translationInvitedYouToJoinTheGame[current_language], frd.name().c_str(), frd.appid());
             ImGui::SameLine();
             if (ImGui::Button(translationAccept[current_language])) {
-                state.window_state |= window_state_join;
-                this->has_friend_action.push(frd);
+                ui_state->request_join_friend(frd.id());
             }
 
             ImGui::SameLine();
@@ -990,10 +986,8 @@ void Steam_Overlay::build_friend_window(Friend const& frd, friend_window_state& 
         }
 
         if (send_chat_msg) {
-            if (!(state.window_state & window_state_send_message)) {
-                has_friend_action.push(frd);
-                state.window_state |= window_state_send_message;
-            }
+            ui_state->request_send_chat(frd_id, state.chat_input);
+            state.chat_input[0] = 0;
         }
     }
 
@@ -1233,7 +1227,6 @@ ImVec4 Steam_Overlay::get_notification_bg_rgba_safe()
 void Steam_Overlay::build_notifications(float width, float height)
 {
     auto now = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch());
-    std::queue<Friend> friend_actions_temp{};
 
     ImGui::PushFont(font_notif);
     // Add window rounding
@@ -1348,8 +1341,7 @@ void Steam_Overlay::build_notifications(float width, float height)
                 case notification_type::invite: {
                     ImGui::TextWrapped("%s", it->message.c_str());
                     if (ImGui::Button(translationJoin[current_language])) {
-                        it->frd->second.window_state |= window_state_join;
-                        friend_actions_temp.push(it->frd->first);
+                        ui_state->request_join_friend(it->frd->first.id());
                         // when we click "accept game invite" from someone else, we want to remove this notification immediately since it's no longer relevant
                         // this assignment will make the notification elapsed time insanely large
                         it->start_time = {};
@@ -1522,12 +1514,6 @@ void Steam_Overlay::build_notifications(float width, float height)
         return false;
     }), notifications.end());
 
-    if (!friend_actions_temp.empty()) {
-        while (!friend_actions_temp.empty()) {
-            has_friend_action.push(friend_actions_temp.front());
-            friend_actions_temp.pop();
-        }
-    }
 }
 
 void Steam_Overlay::add_auto_accept_invite_notification()
@@ -1679,7 +1665,14 @@ bool Steam_Overlay::try_load_ach_icon(Overlay_Achievement &ach, bool achieved, b
 // Try to make this function as short as possible or it might affect game's fps.
 void Steam_Overlay::overlay_render_proc()
 {
+    // Lock hierarchy (outermost to innermost):
+    //   global_mutex -> overlay_mutex -> ui_state->mutex
+    // The render path calls Steam APIs that take global_mutex (e.g. icon loading),
+    // so global_mutex must be acquired first to avoid an inversion with game-thread
+    // callbacks that hold global_mutex and then lock overlay_mutex / ui_state->mutex.
+    std::lock_guard<std::recursive_mutex> global_lock(global_mutex);
     std::lock_guard lock(overlay_mutex);
+    std::lock_guard<std::recursive_mutex> state_lock(ui_state->mutex);
 
     if (!Ready()) return;
 
@@ -2114,17 +2107,17 @@ void Steam_Overlay::render_main_window()
 
         ImGui::LabelText("##label", "%s", translationFriends[current_language]);
 
-        if (!friends.empty()) {
-            if (i_have_lobby) {
+        if (!ui_state->friends.empty()) {
+            if (ui_state->i_have_lobby) {
                 std::string inviteAll(translationInviteAll[current_language]);
                 inviteAll.append("##PopupInviteAllFriends");
                 if (ImGui::Button(inviteAll.c_str())) { // if btn clicked
-                    invite_all_friends_clicked = true;
+                    ui_state->request_invite_all_friends();
                 }
             }
 
-            if (ImGuiHelper_BeginListBox("##label", static_cast<int>(friends.size()))) {
-                std::for_each(friends.begin(), friends.end(), [this](std::pair<Friend const, friend_window_state> &i) {
+            if (ImGuiHelper_BeginListBox("##label", static_cast<int>(ui_state->friends.size()))) {
+                std::for_each(ui_state->friends.begin(), ui_state->friends.end(), [this](std::pair<Friend const, friend_window_state> &i) {
                     ImGui::PushID(i.second.id-base_friend_window_id+base_friend_item_id);
 
                     ImGui::Selectable(i.second.window_title.c_str(), false, ImGuiSelectableFlags_AllowDoubleClick);
@@ -2594,9 +2587,11 @@ void Steam_Overlay::OpenOverlayInvite(CSteamID lobbyId)
     // remember the lobby the game wants the invitations to be sent to,
     // the actual invite happens later when the user clicks "invite" on a friend
     if (lobbyId.IsValid()) {
-        invite_lobby_id = lobbyId.ConvertToUint64();
+        ui_state->set_invite_lobby(lobbyId.ConvertToUint64());
     }
-    ShowOverlay(true);
+    if (!settings->disable_overlay) {
+        ShowOverlay(true);
+    }
 }
 
 void Steam_Overlay::OpenOverlay(const char* pchDialog)
@@ -2632,7 +2627,7 @@ bool Steam_Overlay::ShowOverlay() const
 void Steam_Overlay::ShowOverlay(bool state)
 {
     std::lock_guard<std::recursive_mutex> lock(overlay_mutex);
-    if (!Ready() || show_overlay == state) return;
+    if (!Ready() || settings->disable_overlay || show_overlay == state) return;
 
     show_overlay = state;
     overlay_state_changed = true;
@@ -2648,38 +2643,22 @@ void Steam_Overlay::SetLobbyInvite(Friend friendId, uint64 lobbyId)
 {
     PRINT_DEBUG("%" PRIu64 " %llu", friendId.id(), lobbyId);
     std::lock_guard<std::recursive_mutex> lock(overlay_mutex);
-    if (!Ready()) return;
+    auto entry = ui_state->set_lobby_invite(friendId, lobbyId);
+    if (!entry || !Ready()) return;
 
-    auto i = friends.find(friendId);
-    if (i != friends.end())
-    {
-        auto& frd = i->second;
-        frd.lobbyId = lobbyId;
-        frd.window_state |= window_state_lobby_invite;
-        // Make sure don't have rich presence invite and a lobby invite (it should not happen but who knows)
-        frd.window_state &= ~window_state_rich_invite;
-        add_invite_notification(*i);
-        notify_sound_user_invite(i->second);
-    }
+    add_invite_notification(*entry);
+    notify_sound_user_invite(entry->second);
 }
 
 void Steam_Overlay::SetRichInvite(Friend friendId, const char* connect_str)
 {
     PRINT_DEBUG("%" PRIu64 " '%s'", friendId.id(), connect_str);
     std::lock_guard<std::recursive_mutex> lock(overlay_mutex);
-    if (!Ready()) return;
+    auto entry = ui_state->set_rich_invite(friendId, connect_str);
+    if (!entry || !Ready()) return;
 
-    auto i = friends.find(friendId);
-    if (i != friends.end())
-    {
-        auto& frd = i->second;
-        strncpy(frd.connect, connect_str, k_cchMaxRichPresenceValueLength - 1);
-        frd.window_state |= window_state_rich_invite;
-        // Make sure don't have rich presence invite and a lobby invite (it should not happen but who knows)
-        frd.window_state &= ~window_state_lobby_invite;
-        add_invite_notification(*i);
-        notify_sound_user_invite(i->second);
-    }
+    add_invite_notification(*entry);
+    notify_sound_user_invite(entry->second);
 }
 
 void Steam_Overlay::FriendConnect(Friend _friend)
@@ -2688,20 +2667,14 @@ void Steam_Overlay::FriendConnect(Friend _friend)
 
     PRINT_DEBUG("%" PRIu64 "", _friend.id());
     std::lock_guard<std::recursive_mutex> lock(overlay_mutex);
+    std::lock_guard<std::recursive_mutex> state_lock(ui_state->mutex);
 
     // players connections might happen earlier before the overlay is ready
     // we don't want to miss them
     //if (!Ready()) return;
 
-    int id = find_free_friend_id(friends);
-    if (id != 0) {
-        auto& item = friends[_friend];
-        item.window_title = std::move(_friend.name() + " " + translationPlaying[current_language] + " " + std::to_string(_friend.appid()));
-        item.window_state = window_state_none;
-        item.id = id;
-        memset(item.chat_input, 0, max_chat_len);
-        item.joinable = false;
-    } else {
+    std::string title = _friend.name() + " " + translationPlaying[current_language] + " " + std::to_string(_friend.appid());
+    if (!ui_state->friend_connect(_friend, title)) {
         PRINT_DEBUG("error no free id to create a friend window");
     }
 }
@@ -2712,14 +2685,13 @@ void Steam_Overlay::FriendDisconnect(Friend _friend)
 
     PRINT_DEBUG("%" PRIu64 "", _friend.id());
     std::lock_guard<std::recursive_mutex> lock(overlay_mutex);
+    std::lock_guard<std::recursive_mutex> state_lock(ui_state->mutex);
 
     // players connections might happen earlier before the overlay is ready
     // we don't want to miss them
     //if (!Ready()) return;
 
-    auto it = friends.find(_friend);
-    if (it != friends.end())
-        friends.erase(it);
+    ui_state->friend_disconnect(_friend);
 }
 
 // show a notification when the user unlocks an achievement
@@ -2762,154 +2734,6 @@ void Steam_Overlay::AddAchievementNotification(const std::string &ach_name, nloh
 }
 
 
-
-// -- steam run callbacks --
-void Steam_Overlay::steam_run_callback_update_my_lobby()
-{
-    std::lock_guard<std::recursive_mutex> lock(global_mutex);
-    Steam_Friends* steamFriends = get_steam_client()->steam_friends;
-    if (std::string(steamFriends->get_friend_rich_presence_silent(settings->get_local_steam_id(), "connect")).length() > 0) {
-        i_have_lobby = true;
-    } else if (settings->get_lobby().IsValid()) {
-        i_have_lobby = true;
-    } else {
-        i_have_lobby = false;
-    }
-}
-
-bool Steam_Overlay::is_friend_joinable(std::pair<const Friend, friend_window_state> &f)
-{
-    PRINT_DEBUG("%" PRIu64 "", f.first.id());
-    std::lock_guard<std::recursive_mutex> lock(global_mutex);
-    Steam_Friends* steamFriends = get_steam_client()->steam_friends;
-
-    if (std::string(steamFriends->get_friend_rich_presence_silent((uint64)f.first.id(), "connect")).length() > 0 ) {
-        PRINT_DEBUG("%" PRIu64 " true (connect string)", f.first.id());
-        return true;
-    }
-
-    FriendGameInfo_t friend_game_info{};
-    steamFriends->GetFriendGamePlayed((uint64)f.first.id(), &friend_game_info);
-    if (friend_game_info.m_steamIDLobby.IsValid() && (f.second.window_state & window_state_lobby_invite)) {
-        PRINT_DEBUG("%" PRIu64 " true (friend in a game)", f.first.id());
-        return true;
-    }
-
-    PRINT_DEBUG("%" PRIu64 " false", f.first.id());
-    return false;
-}
-
-void Steam_Overlay::invite_friend(uint64 friend_id, class Steam_Friends* steamFriends, class Steam_Matchmaking* steamMatchmaking)
-{
-    std::string connect_str = steamFriends->get_friend_rich_presence_silent(settings->get_local_steam_id(), "connect");
-    if (connect_str.length() > 0) {
-        steamFriends->InviteUserToGame(friend_id, connect_str.c_str());
-        PRINT_DEBUG("sent game invitation to friend with id = %llu", friend_id);
-    } else {
-        // prefer the lobby the game explicitly passed to OpenOverlayInvite(),
-        // otherwise fall back to the last joined lobby
-        CSteamID lobby_id( invite_lobby_id.load(std::memory_order_relaxed) );
-        if (!lobby_id.IsValid()) {
-            lobby_id = settings->get_lobby();
-        }
-
-        if (lobby_id.IsValid()) {
-            steamMatchmaking->InviteUserToLobby(lobby_id, friend_id);
-            PRINT_DEBUG("sent lobby invitation (%llu) to friend with id = %llu", lobby_id.ConvertToUint64(), friend_id);
-        }
-    }
-}
-
-void Steam_Overlay::steam_run_callback_friends_actions()
-{
-    Steam_Friends* steamFriends = get_steam_client()->steam_friends;
-    Steam_Matchmaking* steamMatchmaking = get_steam_client()->steam_matchmaking;
-
-    std::for_each(friends.begin(), friends.end(), [this](std::pair<Friend const, friend_window_state> &i) {
-        i.second.joinable = is_friend_joinable(i);
-    });
-
-    while (!has_friend_action.empty()) {
-        auto friend_info = friends.find(has_friend_action.front());
-        if (friend_info != friends.end()) {
-            uint64 friend_id = (uint64)friend_info->first.id();
-            // The user clicked on "Send"
-            if (friend_info->second.window_state & window_state_send_message) {
-                char* input = friend_info->second.chat_input;
-                char* end_input = input + strlen(input);
-                char* printable_char = std::find_if(input, end_input, [](char c) { return std::isgraph(c); });
-
-                // Check if the message contains something else than blanks
-                if (printable_char != end_input) {
-                    // Handle chat send
-                    Common_Message msg;
-                    Steam_Messages* steam_messages = new Steam_Messages;
-                    steam_messages->set_type(Steam_Messages::FRIEND_CHAT);
-                    steam_messages->set_message(friend_info->second.chat_input);
-                    msg.set_allocated_steam_messages(steam_messages);
-                    msg.set_source_id(settings->get_local_steam_id().ConvertToUint64());
-                    msg.set_dest_id(friend_id);
-                    network->sendTo(&msg, true);
-
-                    friend_info->second.chat_history.append(get_steam_client()->settings_client->get_local_name()).append(": ").append(input).append("\n", 1);
-                }
-                *input = 0; // Reset the input field
-
-                friend_info->second.window_state &= ~window_state_send_message;
-            }
-            // The user clicked on "Invite" (but invite all wasn't clicked)
-            if (friend_info->second.window_state & window_state_invite) {
-                invite_friend(friend_id, steamFriends, steamMatchmaking);
-
-                friend_info->second.window_state &= ~window_state_invite;
-            }
-            // The user clicked on "Join"
-            if (friend_info->second.window_state & window_state_join) {
-                std::string connect = steamFriends->get_friend_rich_presence_silent(friend_id, "connect");
-                // The user got a lobby invite and accepted it
-                if (friend_info->second.window_state & window_state_lobby_invite) {
-                    GameLobbyJoinRequested_t data;
-                    data.m_steamIDLobby.SetFromUint64(friend_info->second.lobbyId);
-                    data.m_steamIDFriend.SetFromUint64(friend_id);
-                    callbacks->addCBResult(data.k_iCallback, &data, sizeof(data));
-
-                    friend_info->second.window_state &= ~window_state_lobby_invite;
-                } else {
-                    // The user got a rich presence invite and accepted it
-                    if (friend_info->second.window_state & window_state_rich_invite) {
-                        GameRichPresenceJoinRequested_t data = {};
-                        data.m_steamIDFriend.SetFromUint64(friend_id);
-                        strncpy(data.m_rgchConnect, friend_info->second.connect, k_cchMaxRichPresenceValueLength - 1);
-                        callbacks->addCBResult(data.k_iCallback, &data, sizeof(data));
-
-                        friend_info->second.window_state &= ~window_state_rich_invite;
-                    } else if (connect.length() > 0) {
-                        GameRichPresenceJoinRequested_t data = {};
-                        data.m_steamIDFriend.SetFromUint64(friend_id);
-                        strncpy(data.m_rgchConnect, connect.c_str(), k_cchMaxRichPresenceValueLength - 1);
-                        callbacks->addCBResult(data.k_iCallback, &data, sizeof(data));
-                    }
-
-                    //Not sure about this but it fixes sonic racing transformed invites
-                    FriendGameInfo_t friend_game_info = {};
-                    steamFriends->GetFriendGamePlayed(friend_id, &friend_game_info);
-                    uint64 lobby_id = friend_game_info.m_steamIDLobby.ConvertToUint64();
-                    if (lobby_id) {
-                        GameLobbyJoinRequested_t data;
-                        data.m_steamIDLobby.SetFromUint64(lobby_id);
-                        data.m_steamIDFriend.SetFromUint64(friend_id);
-                        callbacks->addCBResult(data.k_iCallback, &data, sizeof(data));
-                    }
-                }
-
-                friend_info->second.window_state &= ~window_state_join;
-            }
-        }
-        has_friend_action.pop();
-    }
-
-}
-
 void Steam_Overlay::steam_run_callback()
 {
     if (!Ready()) return;
@@ -2940,61 +2764,12 @@ void Steam_Overlay::steam_run_callback()
         steamFriends->resend_friend_data();
     }
 
-    steam_run_callback_update_my_lobby();
-
-    // if variable == true, then set it to false and return true (because state was changed) in that case
-    bool yes_clicked = true;
-    if (invite_all_friends_clicked.compare_exchange_weak(yes_clicked, false)) {
-        PRINT_DEBUG("Steam_Overlay will send invitations to [%zu] friends if they're using the same app", friends.size());
-        uint32 current_appid = settings->get_local_game_id().AppID();
-        for (auto &fr : friends) {
-            if (fr.first.appid() == current_appid) { // friend is playing the same game
-                uint64 friend_id = (uint64)fr.first.id();
-                invite_friend(friend_id, steamFriends, steamMatchmaking);
-            }
-        }
-    }
-
-    // don't wait to lock the overlay mutex
-    // * the overlay proc might be active and holding the overlay mutex
-    // * this steam callback will be blocked, but it has the global mutex locked
-    // * the overlay proc tries to lock the global mutex, but since we have it, it will be blocked forever
-    if (overlay_mutex.try_lock()) {
-        if (Ready()) {
-            // ==============================================================
-            // call steam callbacks that has to change the overlay state here
-            // ==============================================================
-
-            steam_run_callback_friends_actions();
-        }
-
-        overlay_mutex.unlock();
-    }
 }
 
-
-
-// -- steam networking callbacks --
-void Steam_Overlay::networking_msg_received(Common_Message *msg)
+void Steam_Overlay::OnChatMessage(const std::string& message_with_name, friend_window_state& state)
 {
-    if (msg->has_steam_messages()) {
-        std::lock_guard<std::recursive_mutex> lock(overlay_mutex);
-
-        Friend frd;
-        frd.set_id(msg->source_id());
-        auto friend_info = friends.find(frd);
-        if (friend_info != friends.end()) {
-            Steam_Messages const& steam_message = msg->steam_messages();
-            // Change color to cyan for friend
-            friend_info->second.chat_history.append(friend_info->first.name() + ": " + steam_message.message()).append("\n", 1);
-            if (!(friend_info->second.window_state & window_state_show)) {
-                friend_info->second.window_state |= window_state_need_attention;
-            }
-
-            add_chat_message_notification(friend_info->first.name() + ": " + steam_message.message());
-            notify_sound_user_invite(friend_info->second);
-        }
-    }
+    add_chat_message_notification(message_with_name);
+    notify_sound_user_invite(state);
 }
 
 // -- Screenshot capture callback --

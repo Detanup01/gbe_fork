@@ -23,6 +23,7 @@
 //returns game appid
 uint32 create_localstorage_settings(Settings **settings_client_out, Settings **settings_server_out, Local_Storage **local_storage_out);
 void save_global_settings(class Local_Storage *local_storage, const char *name, const char *language);
+void save_webui_settings(class Local_Storage *local_storage, uint16_t port, const std::string &password, bool persist_port = true, bool persist_password = true);
 
 bool settings_disable_lan_only();
 

@@ -1,0 +1,386 @@
+<!doctype html>
+<html lang="en" data-theme="green">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>GSE WebUI</title>
+  <link rel="stylesheet" href="/app.css?v=6">
+  <script src="/app.js?v=6" defer></script>
+  <script src="/vendor/alpine.min.js?v=6" defer></script>
+</head>
+<body x-data="gseApp()" x-cloak @keydown.escape.window="handleEscape()" @click.once="ensureAudio()">
+
+  <!-- Login Window -->
+  <div id="login-view" class="login-view" x-show="!authed">
+    <div class="vgui-window login-window">
+      <div class="vgui-titlebar">
+        <span class="vgui-title-left">
+          <span class="app-ico" aria-hidden="true"></span>
+          <span class="vgui-title-text" x-text="t('appTitle')"></span>
+        </span>
+        <span class="vgui-win-btns" aria-hidden="true">
+          <span class="vgui-win-glyph">_</span>
+          <span class="vgui-win-glyph">×</span>
+        </span>
+      </div>
+      <div class="login-body">
+        <p class="login-sub" id="login-instance-info" x-text="instanceInfoText || t('loadingInfo')"></p>
+        <form id="login-form" @submit.prevent="submitLogin()">
+          <label class="form-label" for="password" x-text="t('passwordLabel')"></label>
+          <input id="password" class="vgui-input input-block" type="password" autocomplete="current-password" required x-model="password">
+          <div class="login-actions">
+            <button type="submit" id="login-submit" class="vgui-btn vgui-btn-accent btn-block" :disabled="loggingIn" x-text="t('loginBtn')"></button>
+          </div>
+        </form>
+        <p id="login-status" class="login-status" role="status" x-text="loginStatus"></p>
+        <p id="login-error" class="login-error" role="alert" x-text="loginError"></p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Main GSE VGUI Shell -->
+  <div id="app-shell" class="app-shell" x-show="authed">
+    <div class="vgui-window main-window">
+      <header class="vgui-titlebar app-titlebar">
+        <div class="vgui-title-left">
+          <span class="app-ico" aria-hidden="true"></span>
+          <span class="vgui-title-text" x-text="t('appTitle')"></span>
+          <span id="instance-info" class="meta-text" x-text="instanceInfoText"></span>
+        </div>
+        <div class="topbar-meta">
+          <span id="conn-status" class="vgui-status" :class="connKind">
+            <i class="dot"></i><span id="status-text" x-text="connText"></span>
+          </span>
+          <button id="sound-toggle" class="vgui-btn vgui-btn-sm" type="button" @click="toggleSound()" x-text="soundEnabled ? t('soundOn') : t('soundOff')"></button>
+          <button id="settings-open" class="vgui-btn vgui-btn-sm" type="button" @click="openSettings()" x-text="t('settingsBtn')"></button>
+          <span id="self-pill" class="topbar-user" :title="selfTooltip" x-text="selfDisplayName"></span>
+          <button id="logout" class="vgui-btn vgui-btn-sm" type="button" @click="logout()" x-text="t('logoutBtn')"></button>
+        </div>
+      </header>
+
+      <nav class="vgui-nav" aria-label="Views">
+        <button class="vgui-tab" :class="{ active: activeView === 'friends' }" type="button" data-view="friends" @click="switchView('friends')">
+          <span x-text="t('tabFriends')"></span>
+          <span class="vgui-badge" id="tab-unread-badge" x-show="attentionCount > 0" x-text="attentionCount"></span>
+        </button>
+        <button class="vgui-tab" :class="{ active: activeView === 'achievements' }" type="button" data-view="achievements" @click="switchView('achievements')">
+          <span x-text="t('tabAchievements')"></span>
+          <span class="vgui-count" id="tab-ach-count" x-text="achievements.length"></span>
+        </button>
+        <button class="vgui-tab" :class="{ active: activeView === 'notifications' }" type="button" data-view="notifications" @click="switchView('notifications')">
+          <span x-text="t('tabNotifications')"></span>
+          <span class="vgui-badge" id="tab-notif-badge" x-show="unseenNotifCount > 0" x-text="unseenNotifCount"></span>
+          <span class="vgui-count" id="tab-notif-count" x-text="notifications.length"></span>
+        </button>
+      </nav>
+
+      <main class="main-wrap">
+        <div id="warning-banner" class="vgui-banner banner-warn" x-show="warningText.length > 0">
+          <div id="warning-text" class="banner-text" x-text="warningText"></div>
+          <button id="dismiss-warnings" class="vgui-btn vgui-btn-sm" type="button" @click="dismissWarnings()" x-text="t('dismissBtn')"></button>
+        </div>
+
+        <div id="webpage-banner" class="vgui-banner banner-info" x-show="openUrlVisible">
+          <div class="banner-text">
+            <strong x-text="t('webpageTitle')"></strong>
+            <span id="webpage-url" class="mono" x-text="openUrl ? openUrl.url : ''"></span>
+          </div>
+          <div class="banner-actions">
+            <a id="webpage-open-link" class="vgui-btn vgui-btn-sm vgui-btn-accent" target="_blank" rel="noopener noreferrer"
+               x-show="openUrl && isHttpUrl(openUrl.url)" :href="openUrl ? openUrl.url : '#'" x-text="t('openLinkBtn')"></a>
+            <button id="webpage-copy" class="vgui-btn vgui-btn-sm" type="button" @click="copyText(openUrl ? openUrl.url : '')" x-text="t('copyBtn')"></button>
+            <button id="webpage-dismiss" class="vgui-btn vgui-btn-sm" type="button" @click="dismissWebpage()" x-text="t('dismissBtn')"></button>
+          </div>
+        </div>
+
+        <!-- View: Friends -->
+        <div id="view-friends" class="view-pane" x-show="activeView === 'friends'">
+          <div class="toolbar">
+            <div class="filter-pills" role="tablist">
+              <button class="vgui-filter" :class="{ active: filterMode === 'all' }" type="button" data-filter="all" @click="filterMode = 'all'">
+                <span x-text="t('filterAll')"></span> <span class="pill-count" id="count-all" x-text="friends.length"></span>
+              </button>
+              <button class="vgui-filter" :class="{ active: filterMode === 'joinable' }" type="button" data-filter="joinable" @click="filterMode = 'joinable'">
+                <span x-text="t('filterJoinable')"></span> <span class="pill-count" id="count-joinable" x-text="joinableCount"></span>
+              </button>
+              <button class="vgui-filter" :class="{ active: filterMode === 'invites' }" type="button" data-filter="invites" @click="filterMode = 'invites'">
+                <span x-text="t('filterInvites')"></span> <span class="pill-count" id="count-invites" x-text="pendingInvitesCount"></span>
+              </button>
+              <button class="vgui-filter" :class="{ active: filterMode === 'unread' }" type="button" data-filter="unread" @click="filterMode = 'unread'">
+                <span x-text="t('filterUnread')"></span> <span class="pill-count" id="count-unread" x-text="unreadTotal"></span>
+              </button>
+            </div>
+            <div class="toolbar-actions">
+              <input id="filter-search" class="vgui-input search-input" type="search" autocomplete="off"
+                     :placeholder="t('searchPlaceholder')" x-model.trim="searchText">
+              <button id="mark-all-read" class="vgui-btn vgui-btn-sm" type="button" @click="markAllRead()" x-text="t('markAllRead')"></button>
+              <button id="invite-all" class="vgui-btn vgui-btn-sm vgui-btn-accent" type="button" :disabled="!hasLobby" @click="inviteAll()" x-text="t('inviteAll')"></button>
+            </div>
+          </div>
+
+          <section class="vgui-inset list-box">
+            <div id="friends-list" class="friends-list">
+              <div class="list-empty" x-show="filteredFriends.length === 0"
+                   x-text="friends.length === 0 ? t('noFriends') : t('noFilteredFriends')"></div>
+              <template x-for="f in filteredFriends" :key="f._id">
+                <div class="friend-row" :class="{ 'has-invite': f.lobby_invite || f.rich_invite }" :data-id="f._id">
+                  <div class="friend-main">
+                    <div class="friend-top">
+                      <span class="friend-name" :title="(f.name || '') + ' (' + f._id + ')'" x-text="f.name || f._id"></span>
+                      <span class="friend-app" x-show="f.appid != null" x-text="'· ' + f.appid"></span>
+                      <template x-for="(tg, idx) in friendTags(f)" :key="idx">
+                        <span class="vgui-status" :class="tg.cls"><i class="dot"></i><span x-text="tg.text"></span></span>
+                      </template>
+                    </div>
+                    <div class="friend-preview" x-text="friendPreview(f)"></div>
+                  </div>
+                  <div class="friend-right">
+                    <template x-if="f.lobby_invite || f.rich_invite">
+                      <span style="display:contents">
+                        <button type="button" class="vgui-btn vgui-btn-sm vgui-btn-accent" @click.stop="doJoinFriend(f._id, f.name)" x-text="t('acceptJoinBtn')"></button>
+                        <button type="button" class="vgui-btn vgui-btn-sm" @click.stop="doRefuseInvite(f._id, f.name)" x-text="t('refuseBtn')"></button>
+                      </span>
+                    </template>
+                    <template x-if="!(f.lobby_invite || f.rich_invite)">
+                      <button type="button" class="vgui-btn vgui-btn-sm" :disabled="!f.joinable" @click.stop="doJoinFriend(f._id, f.name)" x-text="t('joinBtn')"></button>
+                    </template>
+                    <button type="button" class="vgui-btn vgui-btn-sm" :disabled="!hasLobby" @click.stop="doInviteFriend(f._id, f.name)" x-text="t('inviteShort')"></button>
+                    <button type="button" class="vgui-btn vgui-btn-sm" :data-chat-open="f._id" @click.stop="openChatModal(f._id)">
+                      <span x-text="t('chatBtn')"></span>
+                      <span class="vgui-badge" x-show="unreadCount(f._id) > 0" x-text="unreadCount(f._id)"></span>
+                    </button>
+                    <button type="button" class="vgui-btn vgui-btn-sm desktop-inline" @click.stop="copyText(f._id)" x-text="t('copyIdBtn')"></button>
+                  </div>
+                </div>
+              </template>
+            </div>
+          </section>
+
+          <div class="vgui-statusbar">
+            <span id="self-summary" class="truncate" x-text="selfSummary"></span>
+            <span class="shrink-0" id="row-count" x-text="friendCountLabel"></span>
+          </div>
+        </div>
+
+        <!-- View: Achievements -->
+        <template x-if="activeView === 'achievements'">
+          <div id="view-achievements" class="view-pane">
+            <div class="toolbar">
+              <div class="filter-pills" id="ach-filter-pills">
+                <button class="vgui-filter" :class="{ active: achFilter === 'all' }" type="button" data-ach-filter="all" @click="achFilter = 'all'">
+                  <span x-text="t('achAll')"></span> <span class="pill-count" id="ach-count-all" x-text="achievements.length"></span>
+                </button>
+                <button class="vgui-filter" :class="{ active: achFilter === 'unlocked' }" type="button" data-ach-filter="unlocked" @click="achFilter = 'unlocked'">
+                  <span x-text="t('achUnlocked')"></span> <span class="pill-count" id="ach-count-unlocked" x-text="unlockedAchCount"></span>
+                </button>
+                <button class="vgui-filter" :class="{ active: achFilter === 'locked' }" type="button" data-ach-filter="locked" @click="achFilter = 'locked'">
+                  <span x-text="t('achLocked')"></span> <span class="pill-count" id="ach-count-locked" x-text="lockedAchCount"></span>
+                </button>
+              </div>
+              <div class="toolbar-actions">
+                <input id="ach-search" class="vgui-input search-input" type="search" autocomplete="off"
+                       :placeholder="t('achSearchPlaceholder')" x-model.trim="achSearch">
+              </div>
+            </div>
+            <div class="vgui-inset scroll-pane">
+              <div id="ach-list" class="ach-list">
+                <div class="list-empty" x-show="filteredAchievements.length === 0" x-text="t('achEmpty')"></div>
+                <template x-for="a in filteredAchievements" :key="a.name">
+                  <div class="ach-row" :class="{ unlocked: a.achieved }">
+                    <div class="ach-icon-wrap">
+                      <template x-if="canShowAchIcon(a)">
+                        <img class="ach-icon"
+                             :class="{ 'locked-fallback': !a.achieved && !a.has_icon_gray }"
+                             loading="lazy" decoding="async"
+                             :alt="achDisplayTitle(a)"
+                             :src="achIconSrc(a)"
+                             @error="markIconFailed(a)">
+                      </template>
+                      <template x-if="!canShowAchIcon(a)">
+                        <span class="ach-icon-fallback" x-text="a.achieved ? '★' : (a.hidden && !a.achieved ? '?' : '☆')"></span>
+                      </template>
+                    </div>
+                    <div class="ach-main">
+                      <div class="ach-title" x-text="achDisplayTitle(a)"></div>
+                      <div class="ach-desc" x-text="achDisplayDesc(a)"></div>
+                      <div class="vgui-progress" x-show="a.max_progress > 0 && !(a.hidden && !a.achieved)">
+                        <div class="vgui-progress-fill" :style="'width:' + achProgressPct(a) + '%'"></div>
+                      </div>
+                      <div class="ach-meta" x-show="(a.achieved && a.unlock_time) || a.unlock_percentage >= 0 || (a.max_progress > 0 && !(a.hidden && !a.achieved))">
+                        <span x-show="a.achieved && a.unlock_time" x-text="a.unlock_time ? t('achUnlockedAt', formatDateTime(a.unlock_time * 1000)) : ''"></span>
+                        <span x-show="a.unlock_percentage >= 0" x-text="a.unlock_percentage >= 0 ? t('achGlobalPct', a.unlock_percentage.toFixed(1)) : ''"></span>
+                        <span x-show="a.max_progress > 0 && !(a.hidden && !a.achieved)" x-text="(a.progress || 0) + ' / ' + a.max_progress"></span>
+                      </div>
+                    </div>
+                    <span class="vgui-status" :class="a.achieved ? 'ok' : 'idle'" x-text="a.achieved ? t('achUnlocked') : t('achLocked')"></span>
+                  </div>
+                </template>
+              </div>
+            </div>
+          </div>
+        </template>
+
+        <!-- View: Notifications -->
+        <template x-if="activeView === 'notifications'">
+          <div id="view-notifications" class="view-pane">
+            <div class="vgui-inset scroll-pane">
+              <div id="notif-list" class="notif-list">
+                <div class="list-empty" x-show="notifications.length === 0" x-text="t('notifEmpty')"></div>
+                <template x-for="n in notifications" :key="n.id">
+                  <div class="notif-row">
+                    <div class="notif-main">
+                      <div class="notif-head">
+                        <span class="vgui-status" :class="notifTagClass(n.type)" x-text="notifTypeLabel(n.type)"></span>
+                        <span class="notif-time" x-text="n.ts ? formatTime(n.ts) : ''"></span>
+                      </div>
+                      <div class="notif-msg" x-text="notifDisplayMessage(n)"></div>
+                    </div>
+                    <div class="notif-actions">
+                      <template x-if="n.type === 'invite' && notifFriendHasInvite(n)">
+                        <span style="display:contents">
+                          <button type="button" class="vgui-btn vgui-btn-sm vgui-btn-accent" @click="doJoinFriend(n.friend_id_str, notifFriendName(n))" x-text="t('acceptJoinBtn')"></button>
+                          <button type="button" class="vgui-btn vgui-btn-sm" @click="doRefuseInvite(n.friend_id_str, notifFriendName(n))" x-text="t('refuseBtn')"></button>
+                        </span>
+                      </template>
+                      <button type="button" class="vgui-btn vgui-btn-sm"
+                              x-show="(n.type === 'invite' || n.type === 'message') && findFriendById(n.friend_id_str)"
+                              @click="openChatModal(n.friend_id_str)" x-text="t('chatBtn')"></button>
+                      <button type="button" class="vgui-btn vgui-btn-sm"
+                              x-show="n.type === 'achievement' || n.type === 'achievement_progress'"
+                              @click="switchView('achievements')" x-text="t('viewAchBtn')"></button>
+                      <a class="vgui-btn vgui-btn-sm" target="_blank" rel="noopener noreferrer"
+                         x-show="n.url && isHttpUrl(n.url)" :href="n.url || '#'" x-text="t('openLinkBtn')"></a>
+                    </div>
+                  </div>
+                </template>
+              </div>
+            </div>
+          </div>
+        </template>
+      </main>
+    </div>
+  </div>
+
+  <!-- Chat Modal Window -->
+  <div id="chat-modal" class="modal-backdrop" x-show="chatModalOpen" @click.self="closeChatModal()">
+    <div class="vgui-window chat-modal-window" role="dialog" aria-modal="true" aria-labelledby="chat-modal-name">
+      <div class="vgui-titlebar">
+        <div class="vgui-title-left">
+          <span class="app-ico" aria-hidden="true"></span>
+          <strong id="chat-modal-name" class="vgui-title-text" x-text="activeChatFriend ? (activeChatFriend.name || activeChatFriend._id) : ''"></strong>
+          <span id="chat-modal-status" class="vgui-status" :class="activeChatTag.cls" x-show="activeChatFriend">
+            <i class="dot"></i><span id="chat-modal-status-text" x-text="activeChatTag.text"></span>
+          </span>
+        </div>
+        <button id="chat-modal-close" class="vgui-btn vgui-btn-xs" type="button" :aria-label="t('closeBtn')" @click="closeChatModal()">×</button>
+      </div>
+      <div id="chat-modal-meta" class="chat-subbar" x-text="activeChatMeta"></div>
+      <div id="chat-modal-info" class="detail-info" x-show="activeChatInfoPairs.length > 0">
+        <template x-for="(pair, idx) in activeChatInfoPairs" :key="idx">
+          <div class="info-item">
+            <span x-text="pair[0] + ':'"></span>
+            <span class="info-value" :title="pair[1]" x-text="pair[1]"></span>
+          </div>
+        </template>
+      </div>
+      <div id="chat-modal-actions" class="detail-actions" x-show="activeChatFriend">
+        <button id="chat-invite" class="vgui-btn vgui-btn-sm" type="button" :disabled="!hasLobby"
+                @click="activeChatFriend && doInviteFriend(activeChatFriend._id, activeChatFriend.name)" x-text="t('inviteBtn')"></button>
+        <button id="chat-join" class="vgui-btn vgui-btn-sm" :class="{ 'vgui-btn-accent': activeChatHasInvite }" type="button"
+                :disabled="!activeChatFriend || (!activeChatFriend.joinable && !activeChatHasInvite)"
+                @click="activeChatFriend && doJoinFriend(activeChatFriend._id, activeChatFriend.name)"
+                x-text="activeChatHasInvite ? t('acceptJoinBtn') : t('joinBtn')"></button>
+        <button id="chat-refuse" class="vgui-btn vgui-btn-sm" type="button" x-show="activeChatHasInvite"
+                @click="activeChatFriend && doRefuseInvite(activeChatFriend._id, activeChatFriend.name)" x-text="t('refuseBtn')"></button>
+        <button id="chat-copy-id" class="vgui-btn vgui-btn-sm" type="button"
+                @click="activeChatFriend && copyText(activeChatFriend._id)" x-text="t('copyIdBtn')"></button>
+        <button id="chat-mark-read" class="vgui-btn vgui-btn-sm" type="button"
+                x-show="activeChatFriend && unreadCount(activeChatFriend._id) > 0"
+                @click="activeChatFriend && markSeen(activeChatFriend._id)" x-text="t('markReadBtn')"></button>
+      </div>
+      <div id="chat-scroll" class="vgui-inset detail-scroll" x-ref="chatScroll">
+        <div id="chat-list" class="chat-list">
+          <div class="chat-empty" x-show="activeChatMessages.length === 0" x-text="t('chatEmpty')"></div>
+          <template x-for="(m, idx) in activeChatMessages" :key="idx">
+            <div class="chat-msg" :class="{ own: m.own }">
+              <div class="chat-msg-head">
+                <span x-text="m.own ? t('ownSender') : (m.speaker || (activeChatFriend ? activeChatFriend.name || activeChatFriend._id : ''))"></span>
+                <span x-text="m.own ? t('sentLabel') : t('recvLabel')"></span>
+              </div>
+              <div class="chat-msg-text" x-text="m.text"></div>
+            </div>
+          </template>
+        </div>
+      </div>
+      <form id="chat-form" class="chat-form" @submit.prevent="submitChat()">
+        <input id="chat-input" class="vgui-input chat-input" type="text" maxlength="767" autocomplete="off"
+               x-ref="chatInput" :placeholder="t('chatPlaceholder')" x-model="chatDraft" @input="saveCurrentDraft()">
+        <span id="chat-bytes" class="byte-count" :class="{ over: chatBytes > MAX_CHAT_BYTES }" x-text="chatBytes + '/' + MAX_CHAT_BYTES"></span>
+        <button type="submit" class="vgui-btn vgui-btn-accent" x-text="t('sendBtn')"></button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Settings Modal Window -->
+  <div id="settings-modal" class="modal-backdrop" x-show="settingsOpen" @click.self="settingsOpen = false">
+    <div class="vgui-window settings-modal-window" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+      <div class="vgui-titlebar">
+        <div class="vgui-title-left">
+          <span class="app-ico" aria-hidden="true"></span>
+          <strong id="settings-title" class="vgui-title-text" x-text="t('settingsTitle')"></strong>
+        </div>
+        <button id="settings-close" class="vgui-btn vgui-btn-xs" type="button" :aria-label="t('closeBtn')" @click="settingsOpen = false">×</button>
+      </div>
+      <form id="settings-form" class="modal-body" @submit.prevent="saveSettings()">
+        <label class="form-label" for="setting-name" x-text="t('accountNameLabel')"></label>
+        <input id="setting-name" class="vgui-input input-block" type="text" maxlength="255" required x-model="settingName">
+        <label class="form-label" for="setting-lang" x-text="t('languageLabel')"></label>
+        <select id="setting-lang" class="vgui-input input-block" x-model="settingLang">
+          <template x-for="item in languages" :key="item[0]">
+            <option :value="item[0]" x-text="item[1]"></option>
+          </template>
+        </select>
+        <label class="form-label" for="setting-theme" x-text="t('themeLabel')"></label>
+        <select id="setting-theme" class="vgui-input input-block" x-model="settingTheme">
+          <option value="green" x-text="t('themeGreen')"></option>
+          <option value="black" x-text="t('themeBlack')"></option>
+          <option value="grey" x-text="t('themeGrey')"></option>
+        </select>
+        <div class="modal-actions">
+          <button id="settings-cancel" class="vgui-btn" type="button" @click="settingsOpen = false" x-text="t('cancelBtn')"></button>
+          <button type="submit" class="vgui-btn vgui-btn-accent" x-text="t('saveBtn')"></button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Interactive Toast Stack -->
+  <div id="toast-stack" class="toast-stack" aria-live="polite">
+    <template x-for="toast in toasts" :key="toast.id">
+      <div class="toast" :class="[toast.type, toast.onClick ? 'clickable' : '']"
+           @click="toast.onClick && (toast.onClick(), dismissToast(toast.id))">
+        <div class="toast-head">
+          <div style="flex:1;min-width:0">
+            <div class="toast-title" x-show="toast.title" x-text="toast.title"></div>
+            <div :class="toast.title ? 'toast-body' : 'toast-title'" x-show="toast.body" x-text="toast.body"></div>
+          </div>
+          <button type="button" class="toast-close" :aria-label="t('closeBtn')" @click.stop="dismissToast(toast.id)">×</button>
+        </div>
+        <div class="toast-actions" x-show="toast.actions && toast.actions.length > 0">
+          <template x-for="(act, idx) in (toast.actions || [])" :key="idx">
+            <span style="display:contents">
+              <a class="vgui-btn vgui-btn-sm" :class="{ 'vgui-btn-accent': act.primary }"
+                 x-show="act.href" :href="act.href || '#'" target="_blank" rel="noopener noreferrer"
+                 @click.stop="act.onClick && act.onClick(); dismissToast(toast.id)" x-text="act.label"></a>
+              <button type="button" class="vgui-btn vgui-btn-sm" :class="{ 'vgui-btn-accent': act.primary }"
+                      x-show="!act.href"
+                      @click.stop="act.onClick && act.onClick(); dismissToast(toast.id)" x-text="act.label"></button>
+            </span>
+          </template>
+        </div>
+      </div>
+    </template>
+  </div>
+
+</body>
+</html>
