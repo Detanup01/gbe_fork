@@ -46,6 +46,7 @@ jobs:
             # tools
             "tool_lobby_connect",
             "tool_generate_interfaces",
+            "tool_relay",
             # tests
             "test_gamepad_linux",
           ]

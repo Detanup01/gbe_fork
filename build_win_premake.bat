@@ -99,7 +99,7 @@ set /a "BUILD_JOBS=-1"
   :: build .sln
   set "BUILD_TYPES=release debug"
   set "BUILD_PLATFORMS=x64 Win32 ARM64"
-  set "BUILD_TARGETS=api_regular api_experimental steamclient_experimental_stub steamclient_experimental steamclient_experimental_loader steamclient_experimental_extra lib_game_overlay_renderer tool_lobby_connect tool_generate_interfaces"
+  set "BUILD_TARGETS=api_regular api_experimental steamclient_experimental_stub steamclient_experimental steamclient_experimental_loader steamclient_experimental_extra lib_game_overlay_renderer tool_lobby_connect tool_generate_interfaces tool_relay"
 
   for %%A in (%BUILD_TYPES%) do (
     set "BUILD_TYPE=%%A"

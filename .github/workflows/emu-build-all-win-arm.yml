@@ -49,6 +49,7 @@ jobs:
             # tools
             "tool_lobby_connect",
             "tool_generate_interfaces",
+            "tool_relay",
           ]
         arch: ["arm64"]
         cfg: ["debug", "release"]
