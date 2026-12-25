@@ -81,6 +81,14 @@ public ISteamFriends
     static void steam_friends_callback(void *object, Common_Message *msg);
     static void steam_friends_run_every_runcb(void *object);
 
+    // auto_send_invite_hotkey, parsed once in the constructor
+    int invite_hotkey_vk{};
+    bool invite_hotkey_ctrl{}, invite_hotkey_shift{}, invite_hotkey_alt{};
+    bool invite_hotkey_down{};
+
+    void check_invite_hotkey();
+    void invite_players_now();
+
     void RunCallbacks();
     void Callback(Common_Message *msg);
 

@@ -46,6 +46,43 @@ void Steam_Friends::rich_presence_updated(CSteamID id, AppId_t appid)
     callbacks->addCBResult(data.k_iCallback, &data, sizeof(data));
 }
 
+// parses "ctrl+shift+F8" style key combinations into a Windows virtual key code + modifiers
+// keys: F1-F24, A-Z, 0-9, insert, delete, home, end, pageup, pagedown, pause; modifiers: ctrl, shift, alt
+static bool parse_invite_hotkey(const std::string &text, int &vk, bool &ctrl, bool &shift, bool &alt)
+{
+    vk = 0; ctrl = shift = alt = false;
+    std::string lower(common_helpers::to_lower(text));
+    size_t start = 0;
+    while (start <= lower.size()) {
+        size_t end = lower.find('+', start);
+        if (end == std::string::npos) end = lower.size();
+        std::string tok(common_helpers::string_strip(lower.substr(start, end - start)));
+        start = end + 1;
+
+        if (tok == "ctrl" || tok == "control") { ctrl = true; continue; }
+        if (tok == "shift") { shift = true; continue; }
+        if (tok == "alt") { alt = true; continue; }
+        if (vk) return false; // only one key besides the modifiers
+
+        static const std::pair<const char *, int> named[] = {
+            {"insert", 0x2D}, {"delete", 0x2E}, {"home", 0x24}, {"end", 0x23},
+            {"pageup", 0x21}, {"pagedown", 0x22}, {"pause", 0x13},
+        };
+        for (const auto &n : named) {
+            if (tok == n.first) vk = n.second;
+        }
+        if (!vk && tok.size() == 1 && ((tok[0] >= 'a' && tok[0] <= 'z') || (tok[0] >= '0' && tok[0] <= '9'))) {
+            vk = std::toupper((unsigned char)tok[0]); // VK codes of letters/digits are their upper case ASCII
+        }
+        if (!vk && tok.size() >= 2 && tok.size() <= 3 && tok[0] == 'f' && std::all_of(tok.begin() + 1, tok.end(), ::isdigit)) {
+            int n = std::stoi(tok.substr(1));
+            if (n >= 1 && n <= 24) vk = 0x70 + n - 1; // VK_F1..VK_F24
+        }
+        if (!vk) return false;
+    }
+    return vk != 0;
+}
+
 bool Steam_Friends::is_appid_compatible(Friend *f)
 {
     if (settings->is_lobby_connect) return true;
@@ -177,6 +214,14 @@ Steam_Friends::Steam_Friends(Settings* settings, class Local_Storage* local_stor
     this->network->setCallback(CALLBACK_ID_FRIEND_MESSAGES, settings->get_local_steam_id(), &Steam_Friends::steam_friends_callback, this);
     this->network->setCallback(CALLBACK_ID_USER_STATUS, settings->get_local_steam_id(), &Steam_Friends::steam_friends_callback, this);
     this->run_every_runcb->add(&Steam_Friends::steam_friends_run_every_runcb, this);
+
+    if (settings->auto_send_invite_hotkey.size()) {
+        if (parse_invite_hotkey(settings->auto_send_invite_hotkey, invite_hotkey_vk, invite_hotkey_ctrl, invite_hotkey_shift, invite_hotkey_alt)) {
+            PRINT_DEBUG("invite hotkey '%s' (vk 0x%X)", settings->auto_send_invite_hotkey.c_str(), invite_hotkey_vk);
+        } else {
+            PRINT_DEBUG("invalid auto_send_invite_hotkey '%s'", settings->auto_send_invite_hotkey.c_str());
+        }
+    }
 }
 
 Steam_Friends::~Steam_Friends()
@@ -870,7 +915,7 @@ void Steam_Friends::ActivateGameOverlayInviteDialog( CSteamID steamIDLobby )
 
     // Invite all friends playing the same game
     for (auto &fr : friends) {
-        if (settings->hasOverlayAutoSendToFriend(fr.id()) && is_appid_compatible(&fr) && steamIDLobby.IsValid() && fr.lobby_id() != settings->get_lobby().ConvertToUint64()) {
+        if (settings->hasOverlayAutoSendToFriend(fr.id()) && is_appid_compatible(&fr) && steamIDLobby.IsValid() && fr.lobby_id() != steamIDLobby.ConvertToUint64()) {
             uint64 friend_id = (uint64)fr.id();
 
             Steam_Matchmaking* steamMatchmaking = get_steam_client()->steam_matchmaking;
@@ -1164,7 +1209,9 @@ bool Steam_Friends::InviteUserToGame( CSteamID steamIDFriend, const char *pchCon
     msg.set_allocated_friend_messages(friend_messages);
     msg.set_source_id(settings->get_local_steam_id().ConvertToUint64());
     msg.set_dest_id(steamIDFriend.ConvertToUint64());
-    return network->sendTo(&msg, true);
+    bool sent = network->sendTo(&msg, true);
+    if (sent) overlay->InviteSent(steamIDFriend.ConvertToUint64());
+    return sent;
 }
 
 
@@ -1393,7 +1440,7 @@ void Steam_Friends::ActivateGameOverlayInviteDialogConnectString( const char *pc
 
     // Invite all friends playing the same game
     for (auto &fr : friends) {
-        if (settings->hasOverlayAutoSendToFriend(fr.id()) && is_appid_compatible(&fr) && fr.lobby_id() != settings->get_lobby().ConvertToUint64()) {
+        if (settings->hasOverlayAutoSendToFriend(fr.id()) && is_appid_compatible(&fr) && (!settings->get_lobby().IsValid() || fr.lobby_id() != settings->get_lobby().ConvertToUint64())) {
             uint64 friend_id = (uint64)fr.id();
 
             InviteUserToGame(friend_id, pchConnectString);
@@ -1437,9 +1484,63 @@ uint32 Steam_Friends::GetProfileItemPropertyUint( CSteamID steamID, ECommunityPr
 
 
 
+void Steam_Friends::check_invite_hotkey()
+{
+#if defined(__WINDOWS__)
+    if (!invite_hotkey_vk) return;
+
+    auto key_down = [](int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; };
+    bool down = key_down(invite_hotkey_vk)
+        && key_down(VK_CONTROL) == invite_hotkey_ctrl
+        && key_down(VK_SHIFT) == invite_hotkey_shift
+        && key_down(VK_MENU) == invite_hotkey_alt;
+
+    // GetAsyncKeyState sees keys pressed in any window, only react while the game has the focus
+    if (down) {
+        DWORD pid = 0;
+        GetWindowThreadProcessId(GetForegroundWindow(), &pid);
+        down = pid == GetCurrentProcessId();
+    }
+
+    if (down && !invite_hotkey_down) invite_players_now();
+    invite_hotkey_down = down;
+#endif
+    // shortcut: no hotkey on Linux (no global key state without X11/Wayland specific code), add it when someone needs it
+}
+
+// invites the players from auto_send_invite.txt (everyone if the list is empty or missing)
+// to the game's connect string or our lobby, the same way the overlay's "Invite" button does
+void Steam_Friends::invite_players_now()
+{
+    std::string connect_str(get_friend_rich_presence_silent(settings->get_local_steam_id(), "connect"));
+    CSteamID my_lobby = settings->get_lobby();
+    if (connect_str.empty() && !my_lobby.IsValid()) {
+        PRINT_DEBUG("invite hotkey pressed, but there is no lobby or connect string to invite to");
+        return;
+    }
+
+    bool everyone = settings->overlayAutoSendInvitesCount() == 0;
+    unsigned sent = 0;
+    for (auto &fr : friends) {
+        if (!is_appid_compatible(&fr)) continue;
+        if (!everyone && !settings->hasOverlayAutoSendToFriend(fr.id())) continue;
+        if (my_lobby.IsValid() && fr.lobby_id() == my_lobby.ConvertToUint64()) continue; // already with us
+
+        if (connect_str.size()) {
+            InviteUserToGame((uint64)fr.id(), connect_str.c_str());
+        } else {
+            get_steam_client()->steam_matchmaking->InviteUserToLobby(my_lobby, (uint64)fr.id());
+        }
+        ++sent;
+    }
+    PRINT_DEBUG("invite hotkey: sent %u invitation(s) via %s", sent, connect_str.size() ? "connect string" : "lobby");
+}
+
 void Steam_Friends::RunCallbacks()
 {
 	// PRINT_DEBUG_ENTRY();
+    check_invite_hotkey();
+
     if (settings->get_lobby() != lobby_id) {
         lobby_id = settings->get_lobby();
         resend_friend_data();
