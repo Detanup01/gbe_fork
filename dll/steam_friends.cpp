@@ -162,7 +162,7 @@ bool Steam_Friends::ok_friend_flags(int iFriendFlags)
 }
 
 
-Steam_Friends::Steam_Friends(Settings* settings, class Local_Storage* local_storage, Networking* network, SteamCallResults* callback_results, SteamCallBacks* callbacks, RunEveryRunCB* run_every_runcb, Steam_Overlay* overlay):
+Steam_Friends::Steam_Friends(Settings* settings, class Local_Storage* local_storage, Networking* network, SteamCallResults* callback_results, SteamCallBacks* callbacks, RunEveryRunCB* run_every_runcb, ISteamUI* overlay):
     settings(settings),
     local_storage(local_storage),
     network(network),

@@ -36,7 +36,7 @@ void Steam_User_Stats::steam_user_stats_run_every_runcb(void *object)
 }
 
 
-Steam_User_Stats::Steam_User_Stats(Settings *settings, class Networking *network, Local_Storage *local_storage, class SteamCallResults *callback_results, class SteamCallBacks *callbacks, class RunEveryRunCB *run_every_runcb, Steam_Overlay* overlay):
+Steam_User_Stats::Steam_User_Stats(Settings *settings, class Networking *network, Local_Storage *local_storage, class SteamCallResults *callback_results, class SteamCallBacks *callbacks, class RunEveryRunCB *run_every_runcb, ISteamUI* overlay):
     settings(settings),
     network(network),
     local_storage(local_storage),

@@ -18,6 +18,9 @@
 #include "dll/steam_client.h"
 #include "dll/settings_parser.h"
 #include "dll/dll.h"
+#ifdef EMU_OVERLAY
+#include "overlay/steam_ui_hub.h"
+#endif
 
 
 // Returns true if the game window is the currently focused foreground window.
@@ -123,7 +126,11 @@ Steam_Client::Steam_Client()
     // client
     PRINT_DEBUG("init client");
     playtime_counter = new PlaytimeCounter(local_storage, settings_client->record_playtime);
+    #ifdef EMU_OVERLAY
+    steam_overlay = new Steam_UI_Hub(settings_client, local_storage, callback_results_client, callbacks_client, run_every_runcb, network, playtime_counter);
+    #else
     steam_overlay = new Steam_Overlay(settings_client, local_storage, callback_results_client, callbacks_client, run_every_runcb, network, playtime_counter);
+    #endif
 
     steam_user = new Steam_User(settings_client, local_storage, network, callback_results_client, callbacks_client, false);
     steam_friends = new Steam_Friends(settings_client, local_storage, network, callback_results_client, callbacks_client, run_every_runcb, steam_overlay);

@@ -1,0 +1,987 @@
+/*
+ * Classic VGUI-inspired WebUI stylesheet for GSE
+ * Based on vgui.css by Jeffrey Ellison (https://github.com/leonill007/vgui.css) - MIT License
+ * Supports Classic Olive (default), Dark Slate, and Neutral Grey themes.
+ */
+
+:root,
+[data-theme="green"] {
+  --vgui-bg: #3e4637;
+  --vgui-panel: #4c5844;
+  --vgui-panel-alt: #4a5942;
+  --vgui-panel-hover: #5a6a50;
+  --vgui-light: #899281;
+  --vgui-lighter: #b8c4ad;
+  --vgui-dark: #292d23;
+  --vgui-accent: #c4b550;
+  --vgui-accent-dark: #96892d;
+  --vgui-accent-bright: #e3e41f;
+  --vgui-text: #d8ded3;
+  --vgui-text-bright: #ffffff;
+  --vgui-text-muted: #a3ae9a;
+  --vgui-img-border: #7b8484;
+  --vgui-ok: #9ee06e;
+  --vgui-warn: #f0c850;
+  --vgui-err: #f08080;
+  --vgui-info: #8ec5ff;
+  --vgui-row-own: #47533f;
+  --vgui-row-invite: #555939;
+  --vgui-radius: 0px;
+}
+
+[data-theme="black"] {
+  --vgui-bg: #080808;
+  --vgui-panel: #212121;
+  --vgui-panel-alt: #181818;
+  --vgui-panel-hover: #2d2d2d;
+  --vgui-light: #3a3a3a;
+  --vgui-lighter: #585858;
+  --vgui-dark: #050505;
+  --vgui-accent: #f0b43f;
+  --vgui-accent-dark: #96892d;
+  --vgui-accent-bright: #ffd452;
+  --vgui-text: #d8ded3;
+  --vgui-text-bright: #ffffff;
+  --vgui-text-muted: #9a9a9a;
+  --vgui-img-border: #7b8484;
+  --vgui-ok: #7ed957;
+  --vgui-warn: #f0b43f;
+  --vgui-err: #e0525c;
+  --vgui-info: #6db3f2;
+  --vgui-row-own: #262626;
+  --vgui-row-invite: #302814;
+  --vgui-radius: 0px;
+}
+
+[data-theme="grey"] {
+  --vgui-bg: #26292b;
+  --vgui-panel: #4b5054;
+  --vgui-panel-alt: #3f4448;
+  --vgui-panel-hover: #5c6267;
+  --vgui-light: #8d9398;
+  --vgui-lighter: #b5bcc2;
+  --vgui-dark: #1d1f21;
+  --vgui-accent: #ffffff;
+  --vgui-accent-dark: #a9b2ba;
+  --vgui-accent-bright: #ffffff;
+  --vgui-text: #eef1f3;
+  --vgui-text-bright: #ffffff;
+  --vgui-text-muted: #c2c8cd;
+  --vgui-img-border: #8d9398;
+  --vgui-ok: #98e68a;
+  --vgui-warn: #ffd466;
+  --vgui-err: #ff8a8a;
+  --vgui-info: #93ccff;
+  --vgui-row-own: #393e42;
+  --vgui-row-invite: #524d3b;
+  --vgui-radius: 6px;
+}
+
+* { box-sizing: border-box; }
+[hidden],
+[x-cloak] { display: none !important; }
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+  background-color: var(--vgui-bg);
+  color: var(--vgui-text);
+  font-family: "Trebuchet MS", "Verdana", "Tahoma", "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-size: 13px;
+}
+
+::selection {
+  background-color: var(--vgui-accent-dark);
+  color: var(--vgui-text-bright);
+}
+
+button, input, select { font: inherit; }
+
+a {
+  color: var(--vgui-accent);
+  text-decoration: none;
+}
+a:hover {
+  color: var(--vgui-accent-bright);
+  text-decoration: underline;
+}
+
+.truncate { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.shrink-0 { flex-shrink: 0; }
+.mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; word-break: break-all; }
+
+/* VGUI Classic 3D Bevels */
+.vgui-window {
+  background-color: var(--vgui-panel);
+  border-top: solid 1px var(--vgui-light);
+  border-left: solid 1px var(--vgui-light);
+  border-right: solid 1px var(--vgui-dark);
+  border-bottom: solid 1px var(--vgui-dark);
+  border-radius: var(--vgui-radius);
+}
+
+.vgui-inset {
+  background-color: var(--vgui-bg);
+  border-top: solid 1px var(--vgui-dark);
+  border-left: solid 1px var(--vgui-dark);
+  border-right: solid 1px var(--vgui-light);
+  border-bottom: solid 1px var(--vgui-light);
+}
+
+/* Classic VGUI Scrollbar (from vgui.css scrollbar.less) */
+::-webkit-scrollbar,
+::-webkit-scrollbar-corner {
+  width: 14px;
+  height: 14px;
+  background-color: var(--vgui-panel-hover);
+}
+
+::-webkit-scrollbar-thumb {
+  background-color: var(--vgui-panel);
+  border-top: solid 1px var(--vgui-light);
+  border-left: solid 1px var(--vgui-light);
+  border-right: solid 1px var(--vgui-dark);
+  border-bottom: solid 1px var(--vgui-dark);
+}
+
+::-webkit-scrollbar-thumb:active {
+  border-top: solid 1px var(--vgui-dark);
+  border-left: solid 1px var(--vgui-dark);
+  border-right: solid 1px var(--vgui-light);
+  border-bottom: solid 1px var(--vgui-light);
+}
+
+/* VGUI Titlebar */
+.vgui-titlebar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 30px;
+  padding: 5px 8px;
+  background-color: var(--vgui-panel);
+  border-bottom: solid 1px var(--vgui-dark);
+  flex-shrink: 0;
+  flex-wrap: wrap;
+}
+
+.vgui-title-left {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.app-ico {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  display: inline-block;
+  background-color: var(--vgui-bg);
+  border-top: solid 1px var(--vgui-light);
+  border-left: solid 1px var(--vgui-light);
+  border-right: solid 1px var(--vgui-dark);
+  border-bottom: solid 1px var(--vgui-dark);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='3' y='3' width='4' height='4' fill='%23c4b550'/%3E%3Crect x='9' y='3' width='4' height='4' fill='%23d8ded3'/%3E%3Crect x='3' y='9' width='4' height='4' fill='%23d8ded3'/%3E%3Crect x='9' y='9' width='4' height='4' fill='%2396892d'/%3E%3C/svg%3E");
+  background-size: 14px 14px;
+  background-repeat: no-repeat;
+  background-position: center;
+}
+
+.vgui-title-text {
+  text-transform: uppercase;
+  letter-spacing: 1.5px;
+  font-size: 12px;
+  color: var(--vgui-text-bright);
+  font-weight: bold;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.vgui-win-btns {
+  display: inline-flex;
+  gap: 3px;
+}
+
+.vgui-win-glyph {
+  width: 18px;
+  height: 18px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  line-height: 1;
+  color: var(--vgui-text);
+  background-color: var(--vgui-panel);
+  border-top: solid 1px var(--vgui-light);
+  border-left: solid 1px var(--vgui-light);
+  border-right: solid 1px var(--vgui-dark);
+  border-bottom: solid 1px var(--vgui-dark);
+}
+
+.meta-text {
+  font-size: 11px;
+  color: var(--vgui-text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* VGUI Buttons (exact vgui.css controls.less feel) */
+.vgui-btn {
+  color: var(--vgui-text-bright);
+  background-color: var(--vgui-panel);
+  min-height: 27px;
+  padding: 2px 11px;
+  cursor: pointer;
+  border-top: solid 1px var(--vgui-light);
+  border-left: solid 1px var(--vgui-light);
+  border-right: solid 1px var(--vgui-dark);
+  border-bottom: solid 1px var(--vgui-dark);
+  font-size: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  white-space: nowrap;
+  text-decoration: none;
+  user-select: none;
+}
+
+.vgui-btn:hover:not(:disabled) {
+  background-color: var(--vgui-panel-hover);
+  color: var(--vgui-text-bright);
+  text-decoration: none;
+}
+
+.vgui-btn:active:not(:disabled) {
+  border-top: solid 1px var(--vgui-dark);
+  border-left: solid 1px var(--vgui-dark);
+  border-right: solid 1px var(--vgui-light);
+  border-bottom: solid 1px var(--vgui-light);
+  padding-top: 3px;
+  padding-bottom: 1px;
+}
+
+.vgui-btn:focus {
+  outline: 1px dashed var(--vgui-dark);
+  outline-offset: -4px;
+}
+
+.vgui-btn:disabled {
+  color: var(--vgui-text-muted);
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.vgui-btn-accent {
+  color: var(--vgui-accent-bright);
+  font-weight: bold;
+  background-color: var(--vgui-panel-hover);
+}
+
+.vgui-btn-accent:hover:not(:disabled) {
+  color: var(--vgui-accent-bright);
+  filter: brightness(1.08);
+}
+
+.vgui-btn-sm {
+  min-height: 25px;
+  padding: 1px 9px;
+  font-size: 12px;
+}
+
+.vgui-btn-xs {
+  min-width: 22px;
+  width: 22px;
+  height: 22px;
+  min-height: 22px;
+  padding: 0;
+  font-size: 14px;
+  line-height: 1;
+}
+
+/* VGUI Inputs & Selects */
+.vgui-input {
+  height: 27px;
+  min-width: 0;
+  padding: 2px 7px;
+  border-top: solid 1px var(--vgui-dark);
+  border-left: solid 1px var(--vgui-dark);
+  border-right: solid 1px var(--vgui-light);
+  border-bottom: solid 1px var(--vgui-light);
+  color: var(--vgui-text-bright);
+  background: var(--vgui-bg);
+  font-size: 12px;
+}
+
+.vgui-input::placeholder { color: var(--vgui-text-muted); }
+
+.vgui-input:focus {
+  outline: 1px dotted var(--vgui-accent);
+  outline-offset: -3px;
+}
+
+select.vgui-input option {
+  background: var(--vgui-bg);
+  color: var(--vgui-text-bright);
+}
+
+/* App Shell */
+.app-shell {
+  height: 100vh;
+  height: 100dvh;
+  padding: 10px;
+  display: flex;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.main-window {
+  width: 100%;
+  max-width: 1040px;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  padding: 6px;
+  gap: 6px;
+  overflow: hidden;
+}
+
+.topbar-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.topbar-user {
+  font-size: 12px;
+  font-weight: bold;
+  color: var(--vgui-accent);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 150px;
+  padding: 0 4px;
+}
+
+/* VGUI Navbar Tabs (from vgui.css navbar.less) */
+.vgui-nav {
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+  padding: 4px;
+  background: var(--vgui-panel);
+  border-top: solid 1px var(--vgui-light);
+  border-left: solid 1px var(--vgui-light);
+  border-right: solid 1px var(--vgui-dark);
+  border-bottom: solid 1px var(--vgui-dark);
+  flex-shrink: 0;
+}
+
+.vgui-tab {
+  min-height: 28px;
+  padding: 3px 16px;
+  background: transparent;
+  border: solid 1px transparent;
+  color: var(--vgui-accent);
+  font-size: 12.5px;
+  font-weight: bold;
+  letter-spacing: 0.4px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.vgui-tab:hover {
+  color: var(--vgui-accent-bright);
+  background: var(--vgui-panel-hover);
+}
+
+.vgui-tab.active {
+  color: var(--vgui-accent-bright);
+  background: var(--vgui-bg);
+  border-top: solid 1px var(--vgui-dark);
+  border-left: solid 1px var(--vgui-dark);
+  border-right: solid 1px var(--vgui-light);
+  border-bottom: solid 1px var(--vgui-light);
+}
+
+.vgui-badge {
+  min-width: 17px;
+  height: 17px;
+  padding: 0 5px;
+  background: var(--vgui-accent-dark);
+  color: var(--vgui-text-bright);
+  border-top: solid 1px var(--vgui-accent-bright);
+  border-left: solid 1px var(--vgui-accent-bright);
+  border-right: solid 1px var(--vgui-dark);
+  border-bottom: solid 1px var(--vgui-dark);
+  font-size: 10px;
+  font-weight: bold;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.vgui-count {
+  font-size: 11px;
+  color: var(--vgui-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Main Content */
+.main-wrap {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow: hidden;
+  padding: 2px;
+}
+
+.view-pane {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow: hidden;
+}
+
+/* Banners */
+.vgui-banner {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 10px;
+  background: var(--vgui-bg);
+  border-top: solid 1px var(--vgui-dark);
+  border-left: solid 3px var(--vgui-warn);
+  border-right: solid 1px var(--vgui-light);
+  border-bottom: solid 1px var(--vgui-light);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.vgui-banner.banner-warn { color: var(--vgui-warn); border-left-color: var(--vgui-warn); }
+.vgui-banner.banner-info { color: var(--vgui-info); border-left-color: var(--vgui-info); }
+.banner-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.banner-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+
+/* Toolbar */
+.toolbar {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.filter-pills {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  overflow-x: auto;
+  max-width: 100%;
+}
+
+.vgui-filter {
+  min-height: 26px;
+  padding: 2px 10px;
+  background: var(--vgui-panel);
+  color: var(--vgui-text);
+  border-top: solid 1px var(--vgui-light);
+  border-left: solid 1px var(--vgui-light);
+  border-right: solid 1px var(--vgui-dark);
+  border-bottom: solid 1px var(--vgui-dark);
+  font-size: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.vgui-filter:hover { background: var(--vgui-panel-hover); color: var(--vgui-text-bright); }
+
+.vgui-filter.active {
+  background: var(--vgui-bg);
+  color: var(--vgui-accent-bright);
+  font-weight: bold;
+  border-top: solid 1px var(--vgui-dark);
+  border-left: solid 1px var(--vgui-dark);
+  border-right: solid 1px var(--vgui-light);
+  border-bottom: solid 1px var(--vgui-light);
+}
+
+.pill-count { font-size: 11px; color: var(--vgui-text-muted); font-variant-numeric: tabular-nums; }
+.vgui-filter.active .pill-count { color: var(--vgui-accent); }
+
+.toolbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  flex: 1;
+  justify-content: flex-end;
+  min-width: 0;
+}
+
+.search-input { width: 210px; }
+
+/* Inset List Boxes */
+.list-box,
+.scroll-pane {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+}
+
+.friends-list { flex: 1; min-height: 0; overflow-y: auto; }
+
+.friend-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 12px;
+  border-bottom: solid 1px var(--vgui-dark);
+}
+
+.friend-row:hover { background: var(--vgui-panel-alt); }
+.friend-row.has-invite { background: var(--vgui-row-invite); }
+.friend-row.has-invite:hover { background: var(--vgui-panel-hover); }
+
+.friend-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.friend-top { display: flex; align-items: center; gap: 6px; min-width: 0; flex-wrap: wrap; }
+.friend-name {
+  font-weight: bold;
+  font-size: 13.5px;
+  color: var(--vgui-text-bright);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 240px;
+}
+.friend-app { font-size: 11px; color: var(--vgui-accent); white-space: nowrap; }
+.friend-preview { font-size: 12px; color: var(--vgui-text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.friend-right { display: flex; align-items: center; gap: 6px; flex-shrink: 0; flex-wrap: wrap; justify-content: flex-end; }
+.list-empty { padding: 36px 14px; text-align: center; color: var(--vgui-text-muted); }
+
+.vgui-statusbar {
+  min-height: 26px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 3px 8px;
+  background: var(--vgui-bg);
+  border-top: solid 1px var(--vgui-dark);
+  border-left: solid 1px var(--vgui-dark);
+  border-right: solid 1px var(--vgui-light);
+  border-bottom: solid 1px var(--vgui-light);
+  font-size: 11px;
+  color: var(--vgui-text-muted);
+}
+
+/* Status Tags */
+.vgui-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 20px;
+  padding: 0 7px;
+  background: var(--vgui-bg);
+  border-top: solid 1px var(--vgui-dark);
+  border-left: solid 1px var(--vgui-dark);
+  border-right: solid 1px var(--vgui-light);
+  border-bottom: solid 1px var(--vgui-light);
+  font-size: 11px;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.vgui-status .dot { width: 6px; height: 6px; background: currentColor; flex-shrink: 0; }
+.vgui-status.ok { color: var(--vgui-ok); }
+.vgui-status.warn { color: var(--vgui-warn); }
+.vgui-status.err { color: var(--vgui-err); }
+.vgui-status.info { color: var(--vgui-info); }
+.vgui-status.idle { color: var(--vgui-text-muted); }
+
+/* Achievements (with Icons + VGUI Segmented Progress Bar) */
+.ach-list, .notif-list { display: flex; flex-direction: column; }
+
+.ach-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-bottom: solid 1px var(--vgui-dark);
+}
+
+.ach-row:hover { background: var(--vgui-panel-alt); }
+.ach-row.unlocked { background: rgba(196, 181, 80, 0.06); }
+
+.ach-icon-wrap {
+  width: 54px;
+  height: 54px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--vgui-panel);
+  border: solid 2px var(--vgui-img-border);
+  overflow: hidden;
+}
+
+.ach-row.unlocked .ach-icon-wrap {
+  border-color: var(--vgui-accent);
+}
+
+.ach-icon {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.ach-icon.locked-fallback {
+  filter: grayscale(100%) brightness(0.65);
+}
+
+.ach-icon-fallback {
+  font-size: 18px;
+  font-weight: bold;
+  color: var(--vgui-text-muted);
+  user-select: none;
+}
+
+.ach-row.unlocked .ach-icon-fallback {
+  color: var(--vgui-accent);
+}
+
+.ach-main, .notif-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.ach-title { font-weight: bold; color: var(--vgui-text-bright); font-size: 13px; }
+.ach-row.unlocked .ach-title { color: var(--vgui-accent); }
+.ach-desc { color: var(--vgui-text); font-size: 12px; line-height: 17px; }
+.ach-meta {
+  font-size: 11px;
+  color: var(--vgui-text-muted);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+/* Authentic vgui.css segmented progress bar */
+.vgui-progress {
+  width: 240px;
+  max-width: 100%;
+  height: 18px;
+  padding: 3px;
+  margin-top: 3px;
+  background: var(--vgui-bg);
+  border-top: solid 1px var(--vgui-dark);
+  border-left: solid 1px var(--vgui-dark);
+  border-right: solid 1px var(--vgui-light);
+  border-bottom: solid 1px var(--vgui-light);
+}
+
+.vgui-progress-fill {
+  height: 100%;
+  background: repeating-linear-gradient(
+    to right,
+    var(--vgui-accent-dark),
+    var(--vgui-accent-dark) 8px,
+    var(--vgui-bg) 8px,
+    var(--vgui-bg) 11px
+  );
+}
+
+/* Notifications */
+.notif-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-bottom: solid 1px var(--vgui-dark);
+}
+
+.notif-row:hover { background: var(--vgui-panel-alt); }
+.notif-head { display: flex; align-items: center; gap: 8px; }
+.notif-time { font-size: 11px; color: var(--vgui-text-muted); }
+.notif-msg { font-size: 12.5px; color: var(--vgui-text-bright); overflow-wrap: anywhere; }
+.notif-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; flex-wrap: wrap; }
+
+/* Login & Modal Windows */
+.login-view {
+  height: 100vh;
+  height: 100dvh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.login-window {
+  width: 390px;
+  max-width: 100%;
+  padding: 6px;
+}
+
+.login-body { padding: 12px 10px 8px; }
+.login-sub { margin: 0 0 12px; font-size: 12px; color: var(--vgui-text-muted); }
+.form-label { display: block; margin-bottom: 5px; font-size: 12px; color: var(--vgui-text); }
+.input-block { width: 100%; height: 30px; margin-bottom: 12px; }
+.btn-block { width: 100%; min-height: 30px; }
+.login-actions { margin-top: 4px; }
+.login-status { min-height: 16px; margin: 10px 0 0; font-size: 11px; color: var(--vgui-accent); }
+.login-error { min-height: 16px; margin: 6px 0 0; font-size: 12px; color: var(--vgui-err); }
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: rgba(0, 0, 0, 0.58);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 14px;
+}
+
+.settings-modal-window {
+  width: 400px;
+  max-width: 100%;
+  padding: 6px;
+}
+
+.modal-body { padding: 12px 10px 8px; }
+.modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+
+/* Chat Modal Window */
+.chat-modal-window {
+  width: 580px;
+  max-width: 100%;
+  height: min(640px, 86dvh);
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  overflow: hidden;
+}
+
+.chat-subbar {
+  font-size: 11px;
+  color: var(--vgui-text-muted);
+  padding: 0 4px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex-shrink: 0;
+}
+
+.detail-info {
+  flex-shrink: 0;
+  padding: 5px 8px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  background: var(--vgui-bg);
+  border-top: solid 1px var(--vgui-dark);
+  border-left: solid 1px var(--vgui-dark);
+  border-right: solid 1px var(--vgui-light);
+  border-bottom: solid 1px var(--vgui-light);
+  font-size: 11px;
+}
+
+.info-item { display: inline-flex; gap: 4px; min-width: 0; color: var(--vgui-text-muted); }
+.info-value { color: var(--vgui-accent); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 340px; }
+
+.detail-actions {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.detail-scroll { flex: 1; min-height: 0; overflow-y: auto; }
+.chat-list { display: flex; flex-direction: column; }
+.chat-msg { padding: 8px 10px; border-bottom: solid 1px var(--vgui-dark); font-size: 13px; line-height: 19px; }
+.chat-msg.own { background: var(--vgui-row-own); }
+.chat-msg-head { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 2px; font-size: 11px; color: var(--vgui-accent); }
+.chat-msg.own .chat-msg-head { color: var(--vgui-ok); }
+.chat-msg-text { color: var(--vgui-text-bright); white-space: pre-wrap; overflow-wrap: anywhere; }
+.chat-empty { padding: 36px 12px; color: var(--vgui-text-muted); font-size: 12px; text-align: center; }
+
+.chat-form {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.chat-input { flex: 1; min-width: 0; height: 30px; }
+.byte-count { font-size: 11px; color: var(--vgui-text-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.byte-count.over { color: var(--vgui-err); }
+
+/* VGUI Popup Toasts */
+.toast-stack {
+  position: fixed;
+  right: 14px;
+  bottom: 14px;
+  z-index: 80;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: calc(100vw - 28px);
+  width: 360px;
+  pointer-events: none;
+}
+
+.toast {
+  pointer-events: auto;
+  padding: 8px 10px;
+  background: var(--vgui-panel);
+  border-top: solid 1px var(--vgui-light);
+  border-left: solid 4px var(--vgui-accent);
+  border-right: solid 1px var(--vgui-dark);
+  border-bottom: solid 1px var(--vgui-dark);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+  color: var(--vgui-text);
+  font-size: 12px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.toast.clickable { cursor: pointer; }
+.toast.clickable:hover { background: var(--vgui-panel-hover); }
+.toast.error { border-left-color: var(--vgui-err); }
+.toast.success { border-left-color: var(--vgui-ok); }
+.toast.warn { border-left-color: var(--vgui-warn); }
+.toast.info { border-left-color: var(--vgui-info); }
+
+.toast-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.toast-title {
+  font-weight: bold;
+  color: var(--vgui-accent-bright);
+  font-size: 12.5px;
+}
+
+.toast-body {
+  color: var(--vgui-text-bright);
+  font-size: 12px;
+}
+
+.toast-close {
+  border-top: solid 1px var(--vgui-light);
+  border-left: solid 1px var(--vgui-light);
+  border-right: solid 1px var(--vgui-dark);
+  border-bottom: solid 1px var(--vgui-dark);
+  background: var(--vgui-panel);
+  color: var(--vgui-text-bright);
+  cursor: pointer;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  line-height: 1;
+  font-size: 13px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.toast-close:hover { background: var(--vgui-panel-hover); }
+
+.toast-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.desktop-inline { display: inline-flex; }
+
+@media (max-width: 1024px) {
+  .search-input { width: 170px; }
+  .meta-text { display: none; }
+}
+
+@media (max-width: 768px) {
+  .desktop-inline { display: none; }
+
+  .app-shell { padding: 0; }
+  .main-window { border: none; border-radius: 0; padding: 6px; }
+  .topbar-user { display: none; }
+
+  .vgui-nav { gap: 2px; }
+  .vgui-tab { flex: 1; justify-content: center; padding: 4px 6px; font-size: 12px; }
+
+  .toolbar { flex-direction: column; align-items: stretch; gap: 6px; }
+  .toolbar-actions { justify-content: stretch; }
+  .search-input { flex: 1; width: auto; min-width: 130px; }
+
+  .vgui-btn, .vgui-input, .vgui-filter { min-height: 34px; }
+  .vgui-btn-sm { min-height: 32px; }
+
+  .friend-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    padding: 10px;
+  }
+  .friend-right { justify-content: flex-start; }
+
+  .ach-row { align-items: flex-start; gap: 10px; padding: 10px; }
+  .ach-icon-wrap { width: 44px; height: 44px; }
+
+  .notif-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .vgui-banner { flex-direction: column; align-items: flex-start; }
+
+  #chat-modal { padding: 0; }
+  .chat-modal-window {
+    width: 100vw;
+    height: 100vh;
+    height: 100dvh;
+    border: none;
+    border-radius: 0;
+  }
+
+  .toast-stack {
+    left: 8px;
+    right: 8px;
+    bottom: 8px;
+    width: auto;
+    max-width: none;
+  }
+}

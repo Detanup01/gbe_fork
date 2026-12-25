@@ -2,6 +2,7 @@
 #define __INCLUDED_STEAM_OVERLAY_H__
 
 #include "dll/base.h"
+#include "overlay/steam_ui.h"
 #include <map>
 #include <queue>
 #include <deque>
@@ -15,45 +16,7 @@
 #include "InGameOverlay/RendererHook.h"
 #include "InGameOverlay/ImGui/imgui.h"
 #include "overlay/steam_overlay_stats.h"
-
-static constexpr size_t max_chat_len = 768;
-
-enum window_state
-{
-    window_state_none           = 0,
-    window_state_show           = 1<<0,
-    window_state_invite         = 1<<1,
-    window_state_join           = 1<<2,
-    window_state_lobby_invite   = 1<<3,
-    window_state_rich_invite    = 1<<4,
-    window_state_send_message   = 1<<5,
-    window_state_need_attention = 1<<6,
-
-};
-
-struct friend_window_state
-{
-    int id;
-    uint8 window_state;
-    std::string window_title;
-    union // The invitation (if any)
-    {
-        uint64 lobbyId;
-        char connect[k_cchMaxRichPresenceValueLength];
-    };
-    std::string chat_history;
-    char chat_input[max_chat_len];
-
-    bool joinable;
-};
-
-struct Friend_Less
-{
-    bool operator()(const Friend& lhs, const Friend& rhs) const
-    {
-        return lhs.id() < rhs.id();
-    }
-};
+#include "overlay/ui_shared_state.h"
 
 enum class notification_type
 {
@@ -111,7 +74,7 @@ struct NotificationsCoords
     std::pair<float, float> bot_left{}, bot_center{}, bot_right{};
 };
 
-class Steam_Overlay
+class Steam_Overlay : public ISteamUI
 {
     constexpr static const char ACH_SOUNDS_FOLDER[] = "sounds";
     constexpr static const int renderer_detector_polling_ms = 100;
@@ -126,7 +89,7 @@ class Steam_Overlay
     class Steam_Overlay_Stats stats;
 
     // friend id, show client window (to chat and accept invite maybe)
-    std::map<Friend, friend_window_state, Friend_Less> friends{};
+    UiSharedState* ui_state{};
 
     bool is_ready = false;
 
@@ -156,7 +119,6 @@ class Steam_Overlay
     std::string warning_message{};
 
     // Callback infos
-    std::queue<Friend> has_friend_action{};
     std::vector<Notification> notifications{};
     static constexpr size_t MAX_NOTIFICATION_HISTORY = 50;
     std::deque<NotificationHistoryEntry> notification_history{};
@@ -164,13 +126,6 @@ class Steam_Overlay
     // Cache for pre-formatted history lines — avoids rebuilding every frame
     std::vector<std::string> notification_history_cache{};
     bool notification_history_cache_dirty = false;
-    // used when the button "Invite all" is clicked
-    std::atomic<bool> invite_all_friends_clicked = false;
-    // the lobby the game passed to the last OpenOverlayInvite() call
-    // (ActivateGameOverlayInviteDialog()). invite_friend() must send the invitation
-    // to this specific lobby, not the last joined one
-    std::atomic<uint64> invite_lobby_id{};
-
     // Rate-limiting queue for achievement notifications
     struct ScheduledAchievement {
         Overlay_Achievement ach;
@@ -182,8 +137,6 @@ class Steam_Overlay
     std::chrono::milliseconds last_scheduled_show_time{}; // tracks the last scheduled show time for spacing
 
     bool overlay_state_changed = false;
-
-    std::atomic<bool> i_have_lobby = false;
 
     // some stuff has to be initialized once the renderer hook is ready
     std::atomic<bool> late_init_imgui = false;
@@ -390,88 +343,81 @@ class Steam_Overlay
     void render_main_window();
 
 
-    void steam_run_callback_update_my_lobby();
-    bool is_friend_joinable(std::pair<const Friend, friend_window_state> &f);
-    // invite a single friend
-    void invite_friend(uint64 friend_id, class Steam_Friends* steamFriends, class Steam_Matchmaking* steamMatchmaking);
-    void steam_run_callback_friends_actions();
     void steam_run_callback();
 
-    void networking_msg_received(Common_Message* msg);
-
-
     static void overlay_run_callback(void* object);
-    static void overlay_networking_callback(void* object, Common_Message* msg);
-    
+
 public:
-    Steam_Overlay(Settings* settings, Local_Storage *local_storage, SteamCallResults* callback_results, SteamCallBacks* callbacks, RunEveryRunCB* run_every_runcb, Networking *network, PlaytimeCounter* playtime_counter);
+    Steam_Overlay(Settings* settings, Local_Storage *local_storage, SteamCallResults* callback_results, SteamCallBacks* callbacks, RunEveryRunCB* run_every_runcb, Networking *network, PlaytimeCounter* playtime_counter, UiSharedState* shared_state);
 
-    ~Steam_Overlay();
+    ~Steam_Overlay() override;
 
-    bool Ready() const;
+    bool Ready() const override;
 
-    bool NeedPresent() const;
+    bool NeedPresent() const override;
 
-    void SetNotificationPosition(ENotificationPosition eNotificationPosition);
+    void SetNotificationPosition(ENotificationPosition eNotificationPosition) override;
 
-    void SetNotificationInset(int nHorizontalInset, int nVerticalInset);
-    void SetupOverlay();
-    void UnSetupOverlay();
+    void SetNotificationInset(int nHorizontalInset, int nVerticalInset) override;
+    void SetupOverlay() override;
+    void UnSetupOverlay() override;
 
-    void OpenOverlayInvite(CSteamID lobbyId);
-    void OpenOverlay(const char* pchDialog);
-    void OpenOverlayWebpage(const char* pchURL);
+    void OpenOverlayInvite(CSteamID lobbyId) override;
+    void OpenOverlay(const char* pchDialog) override;
+    void OpenOverlayWebpage(const char* pchURL) override;
 
-    bool ShowOverlay() const;
-    void ShowOverlay(bool state);
+    bool ShowOverlay() const override;
+    void ShowOverlay(bool state) override;
 
-    void SetLobbyInvite(Friend friendId, uint64 lobbyId);
-    void SetRichInvite(Friend friendId, const char* connect_str);
+    void SetLobbyInvite(Friend friendId, uint64 lobbyId) override;
+    void SetRichInvite(Friend friendId, const char* connect_str) override;
 
-    void FriendConnect(Friend _friend);
-    void FriendDisconnect(Friend _friend);
+    void FriendConnect(Friend _friend) override;
+    void FriendDisconnect(Friend _friend) override;
 
-    void AddAchievementNotification(const std::string &ach_name, nlohmann::json const& ach, bool for_progress);
+    void AddAchievementNotification(const std::string &ach_name, nlohmann::json const& ach, bool for_progress) override;
 
     // Rate-limiting queue functions
-    void process_achievement_queue();
+    void process_achievement_queue() override;
+
+    void OnChatMessage(const std::string& message_with_name, friend_window_state& state);
 };
 
 #else // EMU_OVERLAY
 
 class PlaytimeCounter;
 
-class Steam_Overlay
+class Steam_Overlay : public ISteamUI
 {
 public:
     Steam_Overlay(Settings* settings, Local_Storage *local_storage, SteamCallResults* callback_results, SteamCallBacks* callbacks, RunEveryRunCB* run_every_runcb, Networking* network, PlaytimeCounter* playtime_counter) {}
-    ~Steam_Overlay() {}
+    ~Steam_Overlay() override {}
 
-    bool Ready() const { return false; }
+    bool Ready() const override { return false; }
 
-    bool NeedPresent() const { return false; }
+    bool NeedPresent() const override { return false; }
 
-    void SetNotificationPosition(ENotificationPosition eNotificationPosition) {}
+    void SetNotificationPosition(ENotificationPosition eNotificationPosition) override {}
 
-    void SetNotificationInset(int nHorizontalInset, int nVerticalInset) {}
-    void SetupOverlay() {}
-    void UnSetupOverlay() {}
+    void SetNotificationInset(int nHorizontalInset, int nVerticalInset) override {}
+    void SetupOverlay() override {}
+    void UnSetupOverlay() override {}
 
-    void OpenOverlayInvite(CSteamID lobbyId) {}
-    void OpenOverlay(const char* pchDialog) {}
-    void OpenOverlayWebpage(const char* pchURL) {}
+    void OpenOverlayInvite(CSteamID lobbyId) override {}
+    void OpenOverlay(const char* pchDialog) override {}
+    void OpenOverlayWebpage(const char* pchURL) override {}
 
-    bool ShowOverlay() const { return false; }
-    void ShowOverlay(bool state) {}
+    bool ShowOverlay() const override { return false; }
+    void ShowOverlay(bool state) override {}
 
-    void SetLobbyInvite(Friend friendId, uint64 lobbyId) {}
-    void SetRichInvite(Friend friendId, const char* connect_str) {}
+    void SetLobbyInvite(Friend friendId, uint64 lobbyId) override {}
+    void SetRichInvite(Friend friendId, const char* connect_str) override {}
 
-    void FriendConnect(Friend _friend) {}
-    void FriendDisconnect(Friend _friend) {}
+    void FriendConnect(Friend _friend) override {}
+    void FriendDisconnect(Friend _friend) override {}
 
-    void AddAchievementNotification(const std::string &ach_name, nlohmann::json const& ach, bool for_progress) {}
-    void process_achievement_queue() {}
+    void AddAchievementNotification(const std::string &ach_name, nlohmann::json const& ach, bool for_progress) override {}
+    void process_achievement_queue() override {}
 };
 
 #endif // EMU_OVERLAY

@@ -189,7 +189,7 @@ public:
     
     Steam_AppTicket *steam_app_ticket{};
 
-    Steam_Overlay* steam_overlay{};
+    ISteamUI* steam_overlay{};
 
     PlaytimeCounter* playtime_counter{};
 

@@ -321,6 +321,10 @@ local detours_files = {
     "libs/detours/**",
 }
 
+local civetweb_files = {
+    "libs/civetweb/**",
+}
+
 
 -- libs to link
 ---------
@@ -858,6 +862,7 @@ project "api_regular"
     }
     removefiles {
         detours_files,
+        civetweb_files,
     }
     -- Windows common source files
     filter { "system:windows", }
@@ -977,6 +982,10 @@ project "api_experimental"
     removefiles {
         'libs/detours/uimports.cc',
     }
+    -- embedded WebUI (civetweb) build options, scoped to this file only
+    filter { "files:libs/civetweb/civetweb.c" }
+        defines { "USE_WEBSOCKET", "NO_SSL", "NO_CGI", "NO_FILES", "NO_CACHING" }
+    filter {} -- reset the filter and remove all active keywords
     -- deps
     filter { 'options:incdeps', "platforms:x86", }
         files {
@@ -1135,6 +1144,10 @@ project "steamclient_experimental"
         'libs/detours/uimports.cc',
         'dll/flat.cpp',
     }
+    -- embedded WebUI (civetweb) build options, scoped to this file only
+    filter { "files:libs/civetweb/civetweb.c" }
+        defines { "USE_WEBSOCKET", "NO_SSL", "NO_CGI", "NO_FILES", "NO_CACHING" }
+    filter {} -- reset the filter and remove all active keywords
     -- deps
     filter { 'options:incdeps', "platforms:x86", }
         files {
@@ -1274,6 +1287,7 @@ project "tool_lobby_connect"
     removefiles {
         "libs/gamepad/**",
         detours_files,
+        civetweb_files,
         'dll/flat.cpp',
     }
     -- Windows x32 common source files
@@ -1718,6 +1732,85 @@ end
 
 
 
+
+-- Project test_ui_shared_state
+---------
+project "test_ui_shared_state"
+    kind "ConsoleApp"
+    location "%{wks.location}/%{prj.name}"
+    targetdir(path.join(build_dir, os_iden, _ACTION, "%{cfg.buildcfg}/tests/overlay"))
+    targetname "test_ui_shared_state_%{cfg.platform}"
+
+    filter {} -- reset the filter and remove all active keywords
+    files {
+        'overlay_experimental/overlay/ui_shared_state.cpp',
+        'tests/overlay/test_ui_shared_state.cpp',
+        'proto_gen/' .. os_iden .. '/net.pb.cc',
+    }
+    removefiles {
+        'post_build/**',
+        'build/deps/**',
+    }
+    filter { "platforms:x86", }
+        includedirs { x32_deps_include, }
+    filter { "platforms:x64", }
+        includedirs { x64_deps_include, }
+    filter { "platforms:ARM64", }
+        includedirs { arm_deps_include, }
+    filter { "system:windows", }
+        links { common_link_win, }
+    filter { "system:not windows", }
+        links { common_link_linux, }
+    filter { "platforms:x86", }
+        libdirs { x32_deps_libdir, }
+    filter { "platforms:x64", }
+        libdirs { x64_deps_libdir, }
+    filter { "platforms:ARM64", }
+        libdirs { arm_deps_libdir, }
+    filter {} -- reset the filter and remove all active keywords
+-- End test_ui_shared_state
+
+-- Project test_webui_server
+---------
+project "test_webui_server"
+    kind "ConsoleApp"
+    location "%{wks.location}/%{prj.name}"
+    targetdir(path.join(build_dir, os_iden, _ACTION, "%{cfg.buildcfg}/tests/webui"))
+    targetname "test_webui_server_%{cfg.platform}"
+
+    filter {} -- reset the filter and remove all active keywords
+    files {
+        'overlay_experimental/overlay/ui_shared_state.cpp',
+        'overlay_experimental/webui/webui_server.cpp',
+        'libs/civetweb/civetweb.c',
+        'tests/webui/test_webui_server.cpp',
+        'proto_gen/' .. os_iden .. '/net.pb.cc',
+    }
+    removefiles {
+        'post_build/**',
+        'build/deps/**',
+    }
+    filter { "files:libs/civetweb/civetweb.c" }
+        defines { "USE_WEBSOCKET", "NO_SSL", "NO_CGI", "NO_FILES", "NO_CACHING" }
+    filter {} -- reset the filter and remove all active keywords
+    filter { "platforms:x86", }
+        includedirs { x32_deps_include, }
+    filter { "platforms:x64", }
+        includedirs { x64_deps_include, }
+    filter { "platforms:ARM64", }
+        includedirs { arm_deps_include, }
+    filter { "system:windows", }
+        links { common_link_win, }
+    filter { "system:not windows", }
+        links { common_link_linux, }
+    filter { "platforms:x86", }
+        libdirs { x32_deps_libdir, }
+    filter { "platforms:x64", }
+        libdirs { x64_deps_libdir, }
+    filter { "platforms:ARM64", }
+        libdirs { arm_deps_libdir, }
+    filter {} -- reset the filter and remove all active keywords
+-- End test_webui_server
 -- LINUX ONLY TARGETS START
 if os.target() == "linux" then
 
@@ -1764,6 +1857,7 @@ project "steamclient_regular"
     }
     removefiles {
         detours_files,
+        civetweb_files,
         'dll/flat.cpp',
     }
 

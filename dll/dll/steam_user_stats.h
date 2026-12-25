@@ -96,7 +96,7 @@ private:
     class SteamCallBacks *callbacks{};
     class Networking *network{};
     class RunEveryRunCB *run_every_runcb{};
-    class Steam_Overlay* overlay{};
+    class ISteamUI* overlay{};
 
     std::vector<struct Steam_Leaderboard> cached_leaderboards{};
 
@@ -174,7 +174,7 @@ private:
     static void steam_user_stats_run_every_runcb(void *object);
 
 public:
-    Steam_User_Stats(Settings *settings, class Networking *network, Local_Storage *local_storage, class SteamCallResults *callback_results, class SteamCallBacks *callbacks, class RunEveryRunCB *run_every_runcb, Steam_Overlay* overlay);
+    Steam_User_Stats(Settings *settings, class Networking *network, Local_Storage *local_storage, class SteamCallResults *callback_results, class SteamCallBacks *callbacks, class RunEveryRunCB *run_every_runcb, ISteamUI* overlay);
     ~Steam_User_Stats();
 
     // Ask the server to send down this user's data and achievements for this game

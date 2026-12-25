@@ -31,6 +31,7 @@ constexpr const static char config_ini_overlay[] = "configs.overlay.ini";
 constexpr const static char config_ini_user[]    = "configs.user.ini";
 
 static CSimpleIniA ini{};
+static bool webui_local_override = false;
 typedef struct IniValue {
     enum class Type {
         STR,
@@ -119,6 +120,15 @@ static void merge_ini(const CSimpleIniA &new_ini, bool overwrite = false) {
             }
         }
     }
+}
+
+static bool ini_has_overlay_webui_keys(const CSimpleIniA &source)
+{
+    return source.KeyExists("overlay::webui", "enable_webui") ||
+           source.KeyExists("overlay::webui", "listen_port") ||
+           source.KeyExists("overlay::webui", "port_list") ||
+           source.KeyExists("overlay::webui", "bind_lan") ||
+           source.KeyExists("overlay::webui", "password");
 }
 
 
@@ -1659,6 +1669,27 @@ static void parse_overlay_general_config(class Settings *settings_client, class 
     settings_client->disable_overlay = !ini.GetBoolValue("overlay::general", "enable_experimental_overlay", !settings_client->disable_overlay);
     settings_server->disable_overlay = !ini.GetBoolValue("overlay::general", "enable_experimental_overlay", !settings_server->disable_overlay);
 
+    settings_client->enable_webui = ini.GetBoolValue("overlay::webui", "enable_webui", settings_client->enable_webui);
+    settings_server->enable_webui = ini.GetBoolValue("overlay::webui", "enable_webui", settings_server->enable_webui);
+    settings_client->webui_bind_lan = ini.GetBoolValue("overlay::webui", "bind_lan", settings_client->webui_bind_lan);
+    settings_server->webui_bind_lan = ini.GetBoolValue("overlay::webui", "bind_lan", settings_server->webui_bind_lan);
+    {
+        auto val = ini.GetLongValue("overlay::webui", "listen_port", -1);
+        bool configured = (val >= 0 && val <= 65535);
+        settings_client->webui_port_configured = configured;
+        settings_server->webui_port_configured = configured;
+        if (configured) { // 0 = let the OS pick a free port
+            settings_client->webui_port = static_cast<uint16>(val);
+            settings_server->webui_port = static_cast<uint16>(val);
+        }
+    }
+    settings_client->webui_port_list = ini.GetValue("overlay::webui", "port_list", settings_client->webui_port_list.c_str());
+    settings_server->webui_port_list = ini.GetValue("overlay::webui", "port_list", settings_server->webui_port_list.c_str());
+    settings_client->webui_password = ini.GetValue("overlay::webui", "password", settings_client->webui_password.c_str());
+    settings_server->webui_password = ini.GetValue("overlay::webui", "password", settings_server->webui_password.c_str());
+    settings_client->webui_config_from_global = !webui_local_override;
+    settings_server->webui_config_from_global = !webui_local_override;
+
     {
         auto val = ini.GetLongValue("overlay::general", "hook_delay_sec", -1);
         if (val >= 0) {
@@ -2075,6 +2106,10 @@ static void load_all_config_settings()
             }
         }
         
+        if (ini_has_overlay_webui_keys(local_ini)) {
+            webui_local_override = true;
+        }
+
         std::string saves_folder_name(common_helpers::string_strip(Settings::sanitize(local_ini.GetValue("user::saves", "saves_folder_name", ""))));
         if (saves_folder_name.size()) {
             Local_Storage::set_saves_folder_name(saves_folder_name);
@@ -2099,6 +2134,10 @@ static void load_all_config_settings()
             }
         }
         
+        if (ini_has_overlay_webui_keys(local_ini)) {
+            webui_local_override = true;
+        }
+
         std::string saves_folder_name(common_helpers::string_strip(Settings::sanitize(local_ini.GetValue("user::saves", "saves_folder_name", ""))));
         if (saves_folder_name.size()) {
             Local_Storage::set_saves_folder_name(saves_folder_name);
@@ -2293,6 +2332,27 @@ void save_global_settings(class Local_Storage *local_storage, const char *name, 
         "user::general", "language", IniValue(language),
         "the language reported to the game, default is 'english', check 'API language code' in https://partner.steamgames.com/doc/store/localization/languages"
     );
+}
+
+void save_webui_settings(class Local_Storage *local_storage, uint16_t port, const std::string &password, bool persist_port, bool persist_password)
+{
+    if (!local_storage) return;
+    if (persist_port) {
+        save_global_ini_value(
+            local_storage,
+            config_ini_overlay,
+            "overlay::webui", "listen_port", IniValue((long)port),
+            "last WebUI listening port"
+        );
+    }
+    if (persist_password && !password.empty()) {
+        save_global_ini_value(
+            local_storage,
+            config_ini_overlay,
+            "overlay::webui", "password", IniValue(password.c_str()),
+            "WebUI password"
+        );
+    }
 }
 
 bool settings_disable_lan_only()

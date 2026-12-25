@@ -53,7 +53,7 @@ public ISteamFriends
     class SteamCallBacks *callbacks{};
     class SteamCallResults *callback_results{};
     class RunEveryRunCB *run_every_runcb{};
-    class Steam_Overlay* overlay{};
+    class ISteamUI* overlay{};
 
     Friend us{};
     bool modified{};
@@ -85,7 +85,7 @@ public ISteamFriends
     void Callback(Common_Message *msg);
 
 public:
-    Steam_Friends(Settings* settings, class Local_Storage* local_storage, Networking* network, SteamCallResults* callback_results, SteamCallBacks* callbacks, RunEveryRunCB* run_every_runcb, Steam_Overlay* overlay);
+    Steam_Friends(Settings* settings, class Local_Storage* local_storage, Networking* network, SteamCallResults* callback_results, SteamCallBacks* callbacks, RunEveryRunCB* run_every_runcb, ISteamUI* overlay);
     ~Steam_Friends();
 
     void resend_friend_data();
