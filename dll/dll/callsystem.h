@@ -87,6 +87,9 @@ public:
 
     void setCbAll(void (*cb_all)(std::vector<char> result, int callback));
 
+    // drops queued, not yet delivered callbacks (not call results) of this type for which pred(data) is true
+    void dropPendingCallbacks(int iCallback, const std::function<bool(const std::vector<char> &)> &pred);
+
     void clear();
 
     void runCallResults();

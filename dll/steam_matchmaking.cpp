@@ -173,14 +173,14 @@ bool Steam_Matchmaking::send_lobby_members_packet(CSteamID lobby_id, Lobby_Messa
     return true;
 }
 
-bool Steam_Matchmaking::change_owner(Lobby *lobby, CSteamID new_owner)
+bool Steam_Matchmaking::change_owner(Lobby *lobby, CSteamID new_owner, bool notify_self)
 {
     Lobby_Messages *message = new Lobby_Messages();
     message->set_type(Lobby_Messages::CHANGE_OWNER);
     message->set_idata(new_owner.ConvertToUint64());
     lobby->set_owner(new_owner.ConvertToUint64());
     send_owner_packet((uint64)lobby->room_id(), message);
-    trigger_lobby_dataupdate((uint64)lobby->room_id(), (uint64)lobby->room_id(), true);
+    if (notify_self) trigger_lobby_dataupdate((uint64)lobby->room_id(), (uint64)lobby->room_id(), true);
     return true;
 }
 
@@ -691,6 +691,14 @@ void Steam_Matchmaking::LeaveLobby( CSteamID steamIDLobby )
         if (!lobby->deleted()) {
             on_self_enter_leave_lobby((uint64)lobby->room_id(), lobby->type(), true);
             self_lobby_member_data.erase(lobby->room_id());
+            // steam delivers no more lobby callbacks once we left, queued ones would make games like Teardown rejoin
+            const uint64 left_id = steamIDLobby.ConvertToUint64();
+            callback_results->dropPendingCallbacks(LobbyDataUpdate_t::k_iCallback, [left_id](const std::vector<char> &d) {
+                return d.size() >= sizeof(LobbyDataUpdate_t) && reinterpret_cast<const LobbyDataUpdate_t *>(d.data())->m_ulSteamIDLobby == left_id;
+            });
+            callback_results->dropPendingCallbacks(LobbyChatUpdate_t::k_iCallback, [left_id](const std::vector<char> &d) {
+                return d.size() >= sizeof(LobbyChatUpdate_t) && reinterpret_cast<const LobbyChatUpdate_t *>(d.data())->m_ulSteamIDLobby == left_id;
+            });
             if (lobby->owner() != settings->get_local_steam_id().ConvertToUint64()) {
                 PRINT_DEBUG("not owner");
                 leave_lobby(&(*lobby), settings->get_local_steam_id());
@@ -704,7 +712,7 @@ void Steam_Matchmaking::LeaveLobby( CSteamID steamIDLobby )
 
                 if (lobby->members().size() > 1) {
                     leave_lobby(&(*lobby), settings->get_local_steam_id());
-                    change_owner(&(*lobby), (uint64)lobby->members(0).id());
+                    change_owner(&(*lobby), (uint64)lobby->members(0).id(), false);
                     send_owner_packet(steamIDLobby, message);
                 } else {
                     send_clients_packet(steamIDLobby, message);
@@ -1638,6 +1646,8 @@ void Steam_Matchmaking::Callback(Common_Message *msg)
                     }
 
                     *lobby = msg->lobby();
+                    // the owner may not have processed our LEAVE yet, we left the lobby and stay out until we join again
+                    if (!we_are_in_lobby && !joined) leave_lobby(lobby, settings->get_local_steam_id());
                 }
             }
         }
