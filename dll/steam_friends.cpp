@@ -1539,7 +1539,7 @@ void Steam_Friends::Callback(Common_Message *msg)
                 {
                     //TODO: the user should accept the invite first but we auto accept it because there's no gui yet
                     // Then we will handle it !
-                    overlay->SetLobbyInvite(*find_friend(static_cast<uint64>(msg->source_id())), msg->friend_messages().lobby_id());
+                    overlay->SetLobbyInvite(*f, msg->friend_messages().lobby_id());
                 }
                 else
                 {
@@ -1557,7 +1557,13 @@ void Steam_Friends::Callback(Common_Message *msg)
             if (overlay->Ready() && !settings->hasOverlayAutoAcceptInviteFromFriend(msg->source_id()))
             {
                 // Then we will handle it !
-                overlay->SetRichInvite(*find_friend(static_cast<uint64>(msg->source_id())), msg->friend_messages().connect_str().c_str());
+                Friend *f = find_friend((uint64)msg->source_id());
+                if (f) {
+                    overlay->SetRichInvite(*f, msg->friend_messages().connect_str().c_str());
+                } else {
+                    // the overlay can only show invites of known friends
+                    PRINT_DEBUG("[X] game invite from unknown peer %llu", (unsigned long long)msg->source_id());
+                }
             }
             else
             {
