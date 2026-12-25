@@ -580,6 +580,11 @@ void Networking::do_callbacks_message(Common_Message *msg)
         PRINT_DEBUG("has_gameserver_items_messages");
         run_callbacks(CALLBACK_ID_GAMESERVER_ITEMS, msg);
     }
+
+    if (msg->has_settings_sync()) {
+        PRINT_DEBUG("has_settings_sync");
+        run_callbacks(CALLBACK_ID_SETTINGS_SYNC, msg);
+    }
 }
 
 bool Networking::handle_tcp(Common_Message *msg, struct TCP_Socket &socket)

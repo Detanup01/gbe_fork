@@ -15,6 +15,7 @@
 #include "InGameOverlay/RendererHook.h"
 #include "InGameOverlay/ImGui/imgui.h"
 #include "overlay/steam_overlay_stats.h"
+#include "dll/settings_editor.h"
 
 static constexpr size_t max_chat_len = 768;
 
@@ -142,6 +143,37 @@ class Steam_Overlay
     bool show_user_info = false;
     bool show_achievements = false;
     bool show_settings = false;
+
+    // "GBE settings" window (steam_overlay_settings.cpp), everything below is used under overlay_mutex
+    bool show_gbe_settings = false;
+    std::unique_ptr<gbe_settings::Editor> gbe_editor{};
+    bool gbe_restart_needed = false;
+    std::string gbe_status{};
+    bool gbe_status_error = false;
+    char gbe_filter[64]{};
+    // text being edited, keyed by "file|section|key", dropped after saving
+    std::map<std::string, std::vector<char>> gbe_edit_bufs{};
+    char gbe_new_map_key[128]{};
+    char gbe_new_map_value[512]{};
+    std::string gbe_list_name{};
+    std::vector<char> gbe_list_buf{};
+    bool gbe_export_personal = false;
+    std::vector<std::string> gbe_import_files{};
+    std::string gbe_import_selected{};
+    std::optional<gbe_settings::Import_Preview> gbe_import_preview{};
+    bool gbe_select_compare_tab = false;
+    // comparison with a friend: the render thread asks, steam_run_callback() sends,
+    // the answer arrives in networking_msg_received()
+    std::atomic<uint64> gbe_compare_send_to{};
+    std::atomic<uint64> gbe_compare_request_id{};
+    uint64 gbe_compare_friend{};
+    std::string gbe_compare_friend_name{};
+    std::chrono::steady_clock::time_point gbe_compare_sent{};
+    bool gbe_compare_waiting = false;
+    bool gbe_compare_done = false;
+    uint32 gbe_compare_appid{};
+    std::string gbe_compare_error{};
+    std::vector<gbe_settings::Diff> gbe_compare_diffs{};
 
     // warn when using local save
     bool warn_local_save = false;
@@ -388,6 +420,22 @@ class Steam_Overlay
     void load_next_ach_icon();
     uint32 apply_global_style_color();
     void render_main_window();
+
+    // "GBE settings" window, steam_overlay_settings.cpp
+    const char *gbe_text(int id) const;
+    bool gbe_settings_button(); // main window
+    bool gbe_compare_button();  // friend context menu
+    void add_gbe_settings_font_text();
+    void gbe_set_status(const std::string &text, bool error);
+    void gbe_start_compare(uint64 friend_id, const std::string &friend_name);
+    void render_gbe_settings_window();
+    void render_gbe_ini_tab(const std::string &file);
+    void render_gbe_value(const gbe_settings::Ini_Key &key);
+    void render_gbe_lists_tab();
+    void render_gbe_transfer_tab();
+    void render_gbe_compare_tab();
+    void gbe_send_compare_request();
+    void gbe_compare_response(Common_Message *msg);
 
 
     void steam_run_callback_update_my_lobby();

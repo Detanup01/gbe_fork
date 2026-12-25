@@ -398,6 +398,18 @@ message GameServer_Items_Messages {
     }
 }
 
+// overlay settings comparison between two players
+message Settings_Sync {
+    enum Types {
+        REQUEST = 0; // asks for the receiver's settings snapshot
+        RESPONSE = 1; // answer with the snapshot
+    }
+
+    Types type = 1;
+    uint64 request_id = 2;
+    bytes snapshot = 3; // json, without SteamID/name, see dll/settings_editor.cpp
+}
+
 message Common_Message {
     uint64 source_id = 1; // SteamID64 of the sender
     uint64 dest_id = 2; // SteamID64 of the target receiver
@@ -419,6 +431,7 @@ message Common_Message {
         Leaderboards_Messages leaderboards_messages = 17;
         Steam_User_Stats_Messages steam_user_stats_messages = 18;
         GameServer_Items_Messages gameserver_items_messages = 19;
+        Settings_Sync settings_sync = 20;
     }
 
     uint32 source_ip = 128;

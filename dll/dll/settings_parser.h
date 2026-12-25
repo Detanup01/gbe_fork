@@ -26,6 +26,16 @@ void save_global_settings(class Local_Storage *local_storage, const char *name, 
 
 bool settings_disable_lan_only();
 
+// the folders the configs.*.ini files were read from, each ends with a path separator
+// an empty string means this source is not used
+// order of precedence: local_save > local > global
+struct Settings_Config_Folders {
+   std::string local{};      // steam_settings beside the dll
+   std::string local_save{}; // <local_save_path>/settings, when local_save_path (or GseSavePath) is set
+   std::string global{};     // <user appdata>/<saves folder>/settings, ignored when local_save is used
+};
+Settings_Config_Folders settings_config_folders();
+
 enum class SettingsItf {
    CLIENT,
    GAMESERVER_STATS,
