@@ -571,7 +571,10 @@ void Steam_GameStats::save_session_to_disk(Steam_GameStats::Session_t &session, 
     }
 
     if (!jout.empty()) {
-        if (std::filesystem::create_directories(fullpath_p.parent_path())) {
+        // create_directories() returns false when the folder already exists, so check for errors instead
+        std::error_code ec{};
+        std::filesystem::create_directories(fullpath_p.parent_path(), ec);
+        if (!ec) {
             auto fwrite = std::ofstream(fullpath_p, std::ios::out | std::ios::binary | std::ios::trunc);
             if (fwrite) {
                 fwrite << std::setw(2) << jout;

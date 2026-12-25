@@ -83,7 +83,9 @@ void Steam_HTMLsurface::LoadURL( HHTMLBrowser unBrowserHandle, const char *pchUR
     PRINT_DEBUG("TODO %s %s", pchURL, pchPostData);
     std::lock_guard<std::recursive_mutex> lock(global_mutex);
     static char url[256];
-    strncpy(url, pchURL, sizeof(url));
+    strncpy(url, pchURL ? pchURL : "", sizeof(url) - 1);
+    url[sizeof(url) - 1] = '\0';
+
     static char target[] = "_self";
     static char title[] = "title";
 

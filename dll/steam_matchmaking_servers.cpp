@@ -676,7 +676,11 @@ void Steam_Matchmaking_Servers::server_details(Gameserver *g, gameserveritem_t *
                 if (ssq_a2s_info->vac) g->set_secure(true);
                 else g->set_secure(false);
                 g->set_num_players(ssq_a2s_info->players);
-                g->set_version(static_cast<uint32_t>(std::stoull(ssq_a2s_info->version, NULL, 0)));
+                try {
+                    g->set_version(static_cast<uint32_t>(std::stoull(ssq_a2s_info->version, NULL, 0)));
+                } catch (...) {
+                    g->set_version(0); // version strings like "v1.2" or "" are not numeric
+                }
                 if (ssq_info_has_port(ssq_a2s_info)) g->set_port(ssq_a2s_info->port);
 
                 if (ssq_info_has_gameid(ssq_a2s_info)) g->set_appid(CGameID((uint64)ssq_a2s_info->gameid).AppID());

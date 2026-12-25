@@ -104,6 +104,11 @@ void Steam_GameServer::set_version(const char *pchVersionString)
 
 void Steam_GameServer::add_player(CSteamID steamID)
 {
+    // a reconnecting player must not be listed twice
+    if (std::any_of(players.begin(), players.end(), [&steamID](const std::pair<CSteamID, Gameserver_Player_Info_t> &player) {
+        return player.first == steamID;
+    })) return;
+
     std::pair<CSteamID, Gameserver_Player_Info_t> infos;
     infos.first = steamID;
     infos.second.join_time = std::chrono::steady_clock::now();

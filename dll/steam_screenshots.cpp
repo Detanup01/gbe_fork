@@ -34,6 +34,17 @@ ScreenshotHandle Steam_Screenshots::create_screenshot_handle()
     return handle;
 }
 
+// date + milliseconds, two screenshots in the same second must not overwrite each other
+static std::string screenshot_base_name()
+{
+    char buff[128]{};
+    auto now = std::chrono::system_clock::now();
+    time_t now_time = std::chrono::system_clock::to_time_t(now);
+    strftime(buff, sizeof(buff), "%a_%b_%d_%H_%M_%S_%Y", localtime(&now_time));
+    auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count() % 1000;
+    return std::string(buff) + "_" + std::to_string(ms);
+}
+
 // Writes a screenshot to the user's screenshot library given the raw image data, which must be in RGB format.
 // The return value is a handle that is valid for the duration of the game process and can be used to apply tags.
 ScreenshotHandle Steam_Screenshots::WriteScreenshot( void *pubRGB, uint32 cubRGB, int nWidth, int nHeight )
@@ -41,20 +52,15 @@ ScreenshotHandle Steam_Screenshots::WriteScreenshot( void *pubRGB, uint32 cubRGB
     PRINT_DEBUG_ENTRY();
     std::lock_guard<std::recursive_mutex> lock(global_mutex);
     
-    char buff[128];
-    auto now = std::chrono::system_clock::now();
-    time_t now_time;
-    now_time = std::chrono::duration_cast<std::chrono::seconds>(now.time_since_epoch()).count();
-    strftime(buff, 128, "%a_%b_%d_%H_%M_%S_%Y", localtime(&now_time));
-    std::string screenshot_name = buff;
-    screenshot_name += ".png";
+    std::string base_name = screenshot_base_name();
+    std::string screenshot_name = base_name + ".png";
 
     if (!local_storage->save_screenshot( screenshot_name, (uint8_t*)pubRGB, nWidth, nHeight, 3))
         return INVALID_SCREENSHOT_HANDLE;
 
     auto handle = create_screenshot_handle();
     auto& infos = _screenshots[handle];
-    infos.screenshot_name = buff;
+    infos.screenshot_name = base_name;
 
     return handle;
 }
@@ -76,20 +82,15 @@ ScreenshotHandle Steam_Screenshots::AddScreenshotToLibrary( const char *pchFilen
     if (pixels.size() != size_t(nWidth) * size_t(nHeight))
         return INVALID_SCREENSHOT_HANDLE;
 
-    char buff[128];
-    auto now = std::chrono::system_clock::now();
-    time_t now_time;
-    now_time = std::chrono::duration_cast<std::chrono::seconds>(now.time_since_epoch()).count();
-    strftime(buff, 128, "%a_%b_%d_%H_%M_%S_%Y", localtime(&now_time));
-    std::string screenshot_name = buff;
-    screenshot_name += ".png";
+    std::string base_name = screenshot_base_name();
+    std::string screenshot_name = base_name + ".png";
 
     if (!local_storage->save_screenshot(screenshot_name, (uint8_t*)pixels.data(), nWidth, nHeight, 4))
         return INVALID_SCREENSHOT_HANDLE;
 
     auto handle = create_screenshot_handle();
     auto& infos = _screenshots[handle];
-    infos.screenshot_name = buff;
+    infos.screenshot_name = base_name;
 
     return handle;
 }

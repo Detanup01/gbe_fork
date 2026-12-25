@@ -80,7 +80,7 @@ uint8_t* pe_helpers::search_memory(uint8_t *mem, size_t size, const std::string 
             if (this_char == '?') {
                 if (next_char == '?' || // "??"
                     next_char == ' ' || // "? "
-                    next_char == 't') { // "?    "
+                    next_char == '	') { // "?<tab>"
                     mask = 0x00;
                     s_byte = 0;
                 } else if (is_hex(next_char)) { // "?c"
@@ -145,7 +145,7 @@ bool pe_helpers::replace_memory(uint8_t *mem, size_t size, const std::string &re
         if (this_char == '?') {
             if (next_char == '?' || // "??"
                 next_char == ' ' || // "? "
-                next_char == 't') { // "?    "
+                next_char == '	') { // "?<tab>"
                 replace_bytes.push_back({
                     0x00,
                     0,
@@ -198,6 +198,7 @@ bool pe_helpers::replace_memory(uint8_t *mem, size_t size, const std::string &re
         return false;
     }
 
+    uint8_t *const mem_start = mem; // mem is advanced below, the protection must be restored from the start
     for (auto &rp : replace_bytes) {
         if (rp.first == 0x00) {
             ++mem;
@@ -212,7 +213,7 @@ bool pe_helpers::replace_memory(uint8_t *mem, size_t size, const std::string &re
     }
 
     // restore protection
-    if (!VirtualProtectEx(hProcess, mem, replace_bytes.size(), current_protection, &current_protection)) {
+    if (!VirtualProtectEx(hProcess, mem_start, replace_bytes.size(), current_protection, &current_protection)) {
         return false;
     }
 
@@ -477,7 +478,8 @@ size_t pe_helpers::get_current_exe_mem_size()
         if (!VirtualQuery((LPCVOID)((uint8_t *)hmod + section.VirtualAddress), &mbi, sizeof(mbi))) {
             return 0;
         }
-        size = mbi.RegionSize; // actual section size in mem
+        // the image ends where its last section ends
+        size = (std::max<size_t>)(size, (size_t)section.VirtualAddress + (size_t)mbi.RegionSize);
     }
 
     return size;

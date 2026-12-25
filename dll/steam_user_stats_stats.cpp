@@ -243,7 +243,7 @@ Steam_User_Stats::InternalSetResult<std::pair<StatInfo::Stat_Type, float>> Steam
     result.internal_name = stat_name;
 
     char data[sizeof(float) + sizeof(float) + sizeof(double)];
-    int read_data = local_storage->get_data(Local_Storage::stats_storage_folder, stat_name, (char* )data, sizeof(*data));
+    int read_data = local_storage->get_data(Local_Storage::stats_storage_folder, stat_name, (char* )data, sizeof(data));
     float oldcount = 0;
     double oldsessionlength = 0;
     if (read_data == sizeof(data)) {
@@ -254,7 +254,7 @@ Steam_User_Stats::InternalSetResult<std::pair<StatInfo::Stat_Type, float>> Steam
     oldcount += flCountThisSession;
     oldsessionlength += dSessionLength;
 
-    float average = static_cast<float>(oldcount / oldsessionlength);
+    float average = oldsessionlength > 0 ? static_cast<float>(oldcount / oldsessionlength) : 0.0f;
     memcpy(data, &average, sizeof(average));
     memcpy(data + sizeof(float), &oldcount, sizeof(oldcount));
     memcpy(data + sizeof(float) * 2, &oldsessionlength, sizeof(oldsessionlength));

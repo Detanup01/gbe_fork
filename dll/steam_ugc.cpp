@@ -1281,6 +1281,7 @@ SteamAPICall_t Steam_UGC::SetUserItemVote( PublishedFileId_t nPublishedFileID, b
         ++mod.votesDown;
     }
     settings->addModDetails(nPublishedFileID, mod);
+    user_votes[nPublishedFileID] = bVoteUp;
     
     SetUserItemVoteResult_t data{};
     data.m_eResult = EResult::k_EResultOK;
@@ -1300,13 +1301,13 @@ SteamAPICall_t Steam_UGC::GetUserItemVote( PublishedFileId_t nPublishedFileID )
     std::lock_guard<std::recursive_mutex> lock(global_mutex);
     if (nPublishedFileID == k_PublishedFileIdInvalid || !settings->isModInstalled(nPublishedFileID)) return k_uAPICallInvalid; // TODO is this correct
 
-    auto mod  = settings->getMod(nPublishedFileID);
     GetUserItemVoteResult_t data{};
     data.m_eResult = EResult::k_EResultOK;
     data.m_nPublishedFileId = nPublishedFileID;
-    data.m_bVotedDown = mod.votesDown;
-    data.m_bVotedUp = mod.votesUp;
-    data.m_bVoteSkipped = true;
+    auto vote = user_votes.find(nPublishedFileID);
+    data.m_bVotedUp = vote != user_votes.end() && vote->second;
+    data.m_bVotedDown = vote != user_votes.end() && !vote->second;
+    data.m_bVoteSkipped = false;
     
     auto ret = callback_results->addCallResult(data.k_iCallback, &data, sizeof(data));
     callbacks->addCBResult(data.k_iCallback, &data, sizeof(data));
@@ -1445,6 +1446,7 @@ uint32 Steam_UGC::GetSubscribedItems( PublishedFileId_t* pvecPublishedFileID, ui
         }
     }
 
+    if (!pvecPublishedFileID) return 0;
     size_t count = std::min<size_t>(subscribed_enabled.size(), cMaxEntries);
     std::copy_n(subscribed_enabled.begin(), count, pvecPublishedFileID);
     return (uint32)count;
@@ -1620,7 +1622,7 @@ SteamAPICall_t Steam_UGC::StartPlaytimeTracking( PublishedFileId_t *pvecPublishe
 {
     PRINT_DEBUG_ENTRY();
     std::lock_guard<std::recursive_mutex> lock(global_mutex);
-    StopPlaytimeTrackingResult_t data;
+    StartPlaytimeTrackingResult_t data;
     data.m_eResult = k_EResultOK;
     
     auto ret = callback_results->addCallResult(data.k_iCallback, &data, sizeof(data));

@@ -161,6 +161,11 @@ int VoiceChat::outputCallback(const void*, void* output, unsigned long frameCoun
         out += samplesPerChannel * CHANNELS_PLAYBACK;
     }
 
+    // silence instead of leftover garbage when the queue ran dry
+    if (remainingFrames > 0) {
+        memset(out, 0, remainingFrames * CHANNELS_PLAYBACK * sizeof(opus_int16));
+    }
+
     return paContinue;
 }
 
@@ -278,7 +283,7 @@ bool VoiceChat::StartVoicePlayback() {
     params.hostApiSpecificStreamInfo = nullptr;
 
     PaError paErr = Pa_OpenStream(&outputStream, nullptr, &params, SAMPLE_RATE, FRAME_SIZE,
-        paClipOff, outputCallback, nullptr);
+        paClipOff, outputCallback, this);
     if (paErr != paNoError) {
         PRINT_DEBUG("[X] Failed to open output stream: %s", Pa_GetErrorText(paErr));
         cleanupPlaybackInternal();
