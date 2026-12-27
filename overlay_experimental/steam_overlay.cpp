@@ -2621,11 +2621,6 @@ void Steam_Overlay::OpenOverlayInvite(CSteamID lobbyId)
     std::lock_guard<std::recursive_mutex> lock(overlay_mutex);
     if (!Ready()) return;
 
-    // remember the lobby the game wants the invitations to be sent to,
-    // the actual invite happens later when the user clicks "invite" on a friend
-    if (lobbyId.IsValid()) {
-        invite_lobby_id = lobbyId.ConvertToUint64();
-    }
     ShowOverlay(true);
 }
 
@@ -2836,13 +2831,7 @@ void Steam_Overlay::invite_friend(uint64 friend_id, class Steam_Friends* steamFr
         steamFriends->InviteUserToGame(friend_id, connect_str.c_str());
         PRINT_DEBUG("sent game invitation to friend with id = %llu", friend_id);
     } else {
-        // prefer the lobby the game explicitly passed to OpenOverlayInvite(),
-        // otherwise fall back to the last joined lobby
-        CSteamID lobby_id( invite_lobby_id.load(std::memory_order_relaxed) );
-        if (!lobby_id.IsValid()) {
-            lobby_id = settings->get_lobby();
-        }
-
+        CSteamID lobby_id = steamFriends->get_invite_lobby();
         if (lobby_id.IsValid()) {
             steamMatchmaking->InviteUserToLobby(lobby_id, friend_id);
             PRINT_DEBUG("sent lobby invitation (%llu) to friend with id = %llu", lobby_id.ConvertToUint64(), friend_id);
@@ -2980,23 +2969,40 @@ void Steam_Overlay::toggle_invite_list(uint64 friend_id, bool accept_list)
     // an empty file means everyone, the menu item is disabled then
     if (accept_list ? settings->auto_accept_any_overlay_invites : settings->auto_send_any_overlay_invites) return;
 
-    auto &ids = accept_list ? settings->auto_accept_overlay_invites_friends : settings->auto_send_overlay_invites_friends;
+    auto &current = accept_list ? settings->auto_accept_overlay_invites_friends : settings->auto_send_overlay_invites_friends;
+    auto ids = current;
     if (!ids.erase(friend_id)) ids.insert(friend_id);
 
-    std::string path = Local_Storage::get_game_settings_path() + (accept_list ? "auto_accept_invite.txt" : "auto_send_invite.txt");
+    // an empty file means "everyone": never leave a half written one behind, and remove it to turn the list off again
+    const auto path = std::filesystem::u8path(Local_Storage::get_game_settings_path() + (accept_list ? "auto_accept_invite.txt" : "auto_send_invite.txt"));
+    std::error_code ec{};
     if (ids.empty()) {
-        // an empty file would mean "everyone", remove it to turn the list off again
-        std::error_code ec{};
-        std::filesystem::remove(std::filesystem::u8path(path), ec);
-        PRINT_DEBUG("removed '%s' (list is empty)", path.c_str());
-        return;
+        std::filesystem::remove(path, ec);
+    } else {
+        auto tmp = path;
+        tmp += ".tmp";
+        std::ofstream file(tmp, std::ios::out | std::ios::trunc);
+        for (uint64 id : ids) {
+            file << id << "\n";
+        }
+        file.close();
+        if (file) {
+            std::filesystem::rename(tmp, path, ec);
+        } else {
+            ec = std::make_error_code(std::errc::io_error);
+        }
+        if (ec) {
+            std::error_code ignored{};
+            std::filesystem::remove(tmp, ignored);
+        }
     }
 
-    std::ofstream file(std::filesystem::u8path(path), std::ios::out | std::ios::trunc);
-    for (uint64 id : ids) {
-        file << id << "\n";
+    if (ec) {
+        PRINT_DEBUG("failed to save '%s', list unchanged: %s", path.u8string().c_str(), ec.message().c_str());
+        return;
     }
-    PRINT_DEBUG("saved %zu id(s) to '%s', ok=%i", ids.size(), path.c_str(), (int)!!file);
+    current = std::move(ids);
+    PRINT_DEBUG("saved %zu id(s) to '%s'", current.size(), path.u8string().c_str());
 }
 
 void Steam_Overlay::InviteSent(uint64 friend_id)

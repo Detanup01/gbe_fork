@@ -179,10 +179,6 @@ class Steam_Overlay
     // the invite list files are empty = they apply to everyone, refreshed by the steam callback
     bool auto_accept_everyone = false;
     bool auto_send_everyone = false;
-    // the lobby the game passed to the last OpenOverlayInvite() call
-    // (ActivateGameOverlayInviteDialog()). invite_friend() must send the invitation
-    // to this specific lobby, not the last joined one
-    std::atomic<uint64> invite_lobby_id{};
 
     // Rate-limiting queue for achievement notifications
     struct ScheduledAchievement {

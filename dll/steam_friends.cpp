@@ -74,7 +74,7 @@ static bool parse_invite_hotkey(const std::string &text, int &vk, bool &ctrl, bo
         if (!vk && tok.size() == 1 && ((tok[0] >= 'a' && tok[0] <= 'z') || (tok[0] >= '0' && tok[0] <= '9'))) {
             vk = std::toupper((unsigned char)tok[0]); // VK codes of letters/digits are their upper case ASCII
         }
-        if (!vk && tok.size() >= 2 && tok.size() <= 3 && tok[0] == 'f' && std::all_of(tok.begin() + 1, tok.end(), ::isdigit)) {
+        if (!vk && tok.size() >= 2 && tok.size() <= 3 && tok[0] == 'f' && std::all_of(tok.begin() + 1, tok.end(), [](char c) { return c >= '0' && c <= '9'; })) {
             int n = std::stoi(tok.substr(1));
             if (n >= 1 && n <= 24) vk = 0x70 + n - 1; // VK_F1..VK_F24
         }
@@ -220,6 +220,7 @@ Steam_Friends::Steam_Friends(Settings* settings, class Local_Storage* local_stor
             PRINT_DEBUG("invite hotkey '%s' (vk 0x%X)", settings->auto_send_invite_hotkey.c_str(), invite_hotkey_vk);
         } else {
             PRINT_DEBUG("invalid auto_send_invite_hotkey '%s'", settings->auto_send_invite_hotkey.c_str());
+            invite_hotkey_vk = 0; // "F8+invalid" already set F8
         }
     }
 }
@@ -924,7 +925,27 @@ void Steam_Friends::ActivateGameOverlayInviteDialog( CSteamID steamIDLobby )
         }
     }
 
+    // the actual invite happens later when the user clicks "invite" on a friend or presses the hotkey
+    if (steamIDLobby.IsValid()) invite_lobby = steamIDLobby;
     overlay->OpenOverlayInvite(steamIDLobby);
+}
+
+CSteamID Steam_Friends::get_invite_lobby()
+{
+    std::lock_guard<std::recursive_mutex> lock(global_mutex);
+
+    // prefer the lobby the game explicitly passed to the invite dialog as long as we are in it,
+    // otherwise fall back to the last joined lobby
+    if (invite_lobby.IsValid()) {
+        Steam_Matchmaking *matchmaking = get_steam_client()->steam_matchmaking;
+        int members = matchmaking->GetNumLobbyMembers(invite_lobby);
+        for (int i = 0; i < members; ++i) {
+            if (matchmaking->GetLobbyMemberByIndex(invite_lobby, i) == settings->get_local_steam_id()) return invite_lobby;
+        }
+        invite_lobby = k_steamIDNil; // left meanwhile
+    }
+
+    return settings->get_lobby();
 }
 
 // gets the small (32x32) avatar of the current user, which is a handle to be used in IClientUtils::GetImageRGBA(), or 0 if none set
@@ -1513,7 +1534,7 @@ void Steam_Friends::check_invite_hotkey()
 void Steam_Friends::invite_players_now()
 {
     std::string connect_str(get_friend_rich_presence_silent(settings->get_local_steam_id(), "connect"));
-    CSteamID my_lobby = settings->get_lobby();
+    CSteamID my_lobby = get_invite_lobby();
     if (connect_str.empty() && !my_lobby.IsValid()) {
         PRINT_DEBUG("invite hotkey pressed, but there is no lobby or connect string to invite to");
         return;
@@ -1526,12 +1547,10 @@ void Steam_Friends::invite_players_now()
         if (!everyone && !settings->hasOverlayAutoSendToFriend(fr.id())) continue;
         if (my_lobby.IsValid() && fr.lobby_id() == my_lobby.ConvertToUint64()) continue; // already with us
 
-        if (connect_str.size()) {
-            InviteUserToGame((uint64)fr.id(), connect_str.c_str());
-        } else {
-            get_steam_client()->steam_matchmaking->InviteUserToLobby(my_lobby, (uint64)fr.id());
-        }
-        ++sent;
+        bool ok = connect_str.size()
+            ? InviteUserToGame((uint64)fr.id(), connect_str.c_str())
+            : get_steam_client()->steam_matchmaking->InviteUserToLobby(my_lobby, (uint64)fr.id());
+        if (ok) ++sent;
     }
     PRINT_DEBUG("invite hotkey: sent %u invitation(s) via %s", sent, connect_str.size() ? "connect string" : "lobby");
 }
