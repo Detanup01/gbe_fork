@@ -254,7 +254,7 @@ Steam_User_Stats::InternalSetResult<std::pair<StatInfo::Stat_Type, float>> Steam
     oldcount += flCountThisSession;
     oldsessionlength += dSessionLength;
 
-    float average = oldsessionlength > 0 ? static_cast<float>(oldcount / oldsessionlength) : 0.0f;
+    float average = oldsessionlength != 0 ? static_cast<float>(oldcount / oldsessionlength) : 0.0f;
     memcpy(data, &average, sizeof(average));
     memcpy(data + sizeof(float), &oldcount, sizeof(oldcount));
     memcpy(data + sizeof(float) * 2, &oldsessionlength, sizeof(oldsessionlength));
