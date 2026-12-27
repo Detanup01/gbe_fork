@@ -16,6 +16,7 @@
    <http://www.gnu.org/licenses/>.  */
 
 #include "dll/steam_matchmaking.h"
+#include "dll/dll.h"
 
 #define SEND_LOBBY_RATE 5.0
 
@@ -740,7 +741,9 @@ bool Steam_Matchmaking::InviteUserToLobby( CSteamID steamIDLobby, CSteamID steam
     msg.set_allocated_friend_messages(friend_messages);
     msg.set_source_id(settings->get_local_steam_id().ConvertToUint64());
     msg.set_dest_id(steamIDInvitee.ConvertToUint64());
-    return network->sendTo(&msg, true);
+    bool sent = network->sendTo(&msg, true);
+    if (sent) get_steam_client()->steam_overlay->InviteSent(steamIDInvitee.ConvertToUint64());
+    return sent;
 }
 
 

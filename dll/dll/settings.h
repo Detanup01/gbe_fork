@@ -396,6 +396,8 @@ public:
     bool auto_send_any_overlay_invites = false;
     // list of user steam IDs to auto-send invites to
     std::set<uint64_t> auto_send_overlay_invites_friends{};
+    // key combination (e.g. "ctrl+F8") that invites the players from auto_send_invite.txt, or everyone if that list is empty
+    std::string auto_send_invite_hotkey{};
     bool overlay_always_show_user_info = false;
     bool overlay_always_show_fps = false;
     bool overlay_always_show_frametime = false;

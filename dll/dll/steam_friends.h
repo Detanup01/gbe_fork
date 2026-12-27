@@ -81,6 +81,17 @@ public ISteamFriends
     static void steam_friends_callback(void *object, Common_Message *msg);
     static void steam_friends_run_every_runcb(void *object);
 
+    // auto_send_invite_hotkey, parsed once in the constructor
+    int invite_hotkey_vk{};
+    bool invite_hotkey_ctrl{}, invite_hotkey_shift{}, invite_hotkey_alt{};
+    bool invite_hotkey_down{};
+
+    // the lobby the game passed to the last ActivateGameOverlayInviteDialog() call
+    CSteamID invite_lobby{};
+
+    void check_invite_hotkey();
+    void invite_players_now();
+
     void RunCallbacks();
     void Callback(Common_Message *msg);
 
@@ -89,6 +100,9 @@ public:
     ~Steam_Friends();
 
     void resend_friend_data();
+
+    // the lobby that invitations of the user (overlay button, hotkey) are for, might be invalid
+    CSteamID get_invite_lobby();
 
     // returns the local players name - guaranteed to not be NULL.
     // this is the same name as on the users community profile page
