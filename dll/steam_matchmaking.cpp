@@ -693,11 +693,17 @@ void Steam_Matchmaking::LeaveLobby( CSteamID steamIDLobby )
             self_lobby_member_data.erase(lobby->room_id());
             // steam delivers no more lobby callbacks once we left, queued ones would make games like Teardown rejoin
             const uint64 left_id = steamIDLobby.ConvertToUint64();
-            callback_results->dropPendingCallbacks(LobbyDataUpdate_t::k_iCallback, [left_id](const std::vector<char> &d) {
-                return d.size() >= sizeof(LobbyDataUpdate_t) && reinterpret_cast<const LobbyDataUpdate_t *>(d.data())->m_ulSteamIDLobby == left_id;
+            callbacks->dropPendingCallbacks(LobbyDataUpdate_t::k_iCallback, [left_id](const std::vector<char> &d) {
+                LobbyDataUpdate_t data{};
+                if (d.size() < sizeof(data)) return false;
+                memcpy(&data, d.data(), sizeof(data));
+                return data.m_ulSteamIDLobby == left_id;
             });
-            callback_results->dropPendingCallbacks(LobbyChatUpdate_t::k_iCallback, [left_id](const std::vector<char> &d) {
-                return d.size() >= sizeof(LobbyChatUpdate_t) && reinterpret_cast<const LobbyChatUpdate_t *>(d.data())->m_ulSteamIDLobby == left_id;
+            callbacks->dropPendingCallbacks(LobbyChatUpdate_t::k_iCallback, [left_id](const std::vector<char> &d) {
+                LobbyChatUpdate_t data{};
+                if (d.size() < sizeof(data)) return false;
+                memcpy(&data, d.data(), sizeof(data));
+                return data.m_ulSteamIDLobby == left_id;
             });
             if (lobby->owner() != settings->get_local_steam_id().ConvertToUint64()) {
                 PRINT_DEBUG("not owner");

@@ -415,6 +415,13 @@ void SteamCallBacks::rmCallBack(int iCallback, class CCallbackBase *cb)
     }
 }
 
+void SteamCallBacks::dropPendingCallbacks(int iCallback, const std::function<bool(const std::vector<char> &)> &pred)
+{
+    auto &cached = callbacks[iCallback].results;
+    cached.erase(std::remove_if(cached.begin(), cached.end(), pred), cached.end());
+    results->dropPendingCallbacks(iCallback, pred);
+}
+
 void SteamCallBacks::runCallBacks()
 {
     for (auto & c : callbacks) {

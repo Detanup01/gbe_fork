@@ -115,6 +115,10 @@ public:
 
     void rmCallBack(int iCallback, class CCallbackBase *cb);
 
+    // drops posted, not yet delivered callbacks of this type for which pred(data) is true,
+    // from the queue and from the results kept for late registered handlers / duplicate detection
+    void dropPendingCallbacks(int iCallback, const std::function<bool(const std::vector<char> &)> &pred);
+
     void runCallBacks();
 };
 
