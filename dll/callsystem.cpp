@@ -225,6 +225,18 @@ void SteamCallResults::clear()
     callresults.clear();
 }
 
+void SteamCallResults::dropPendingCallbacks(int iCallback, const std::function<bool(const std::vector<char> &)> &pred)
+{
+    for (auto &r : callresults) {
+        // run_call_completed_cb is false for callbacks posted through SteamCallBacks::addCBResult
+        if (r.to_delete || r.reserved || r.run_call_completed_cb || r.iCallback != iCallback) continue;
+        if (pred(r.result)) {
+            PRINT_DEBUG("dropping pending callback %i", iCallback);
+            r.to_delete = true;
+        }
+    }
+}
+
 void SteamCallResults::runCallResults()
 {
     unsigned long current_size = static_cast<unsigned long>(callresults.size());
@@ -401,6 +413,13 @@ void SteamCallBacks::rmCallBack(int iCallback, class CCallbackBase *cb)
         PRINT_DEBUG("removed cb for callback [result k_iCallback=%i] %p", iCallback, cb);
         results->rmCallBack(cb);
     }
+}
+
+void SteamCallBacks::dropPendingCallbacks(int iCallback, const std::function<bool(const std::vector<char> &)> &pred)
+{
+    auto &cached = callbacks[iCallback].results;
+    cached.erase(std::remove_if(cached.begin(), cached.end(), pred), cached.end());
+    results->dropPendingCallbacks(iCallback, pred);
 }
 
 void SteamCallBacks::runCallBacks()

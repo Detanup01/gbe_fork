@@ -49,10 +49,18 @@ void Steam_Networking_Messages::delete_steam_message(SteamNetworkingMessage_t *p
     delete pMsg;
 }
 
+// ids of a peer only count up (until its game restarts, then CONNECTION_NEW sets the new one)
+static bool is_newer_id(unsigned id, unsigned than)
+{
+    return static_cast<int>(id - than) > 0;
+}
+
 void Steam_Networking_Messages::end_connection(CSteamID steam_id)
 {
     auto conn = connections.find(steam_id);
     if (conn != connections.end()) {
+        // keep the closed session: messages received before the end (e.g. "host closed the game") can still be read.
+        // a new session of the peer replaces it with its queue, so they never show up as stale data in the new one
         conn->second.dead = true;
     }
 }
@@ -60,11 +68,15 @@ void Steam_Networking_Messages::end_connection(CSteamID steam_id)
 std::map<CSteamID, Steam_Message_Connection>::iterator Steam_Networking_Messages::find_or_create_message_connection(SteamNetworkingIdentity identityRemote, bool incoming, bool restartbroken)
 {
     auto conn = connections.find(identityRemote.GetSteamID());
-    if (conn == connections.end() || (conn->second.dead && restartbroken)) {
+    // Valve's GameNetworkingSockets treats an established session closed by the peer like an idle timeout: the next
+    // message starts a new one even without AutoRestartBrokenSession. Only a session that never got accepted stays broken.
+    const bool resume = conn != connections.end() && conn->second.dead && conn->second.accepted && !incoming;
+    if (conn == connections.end() || resume || (conn->second.dead && restartbroken)) {
         ++id_counter;
         struct Steam_Message_Connection con;
         con.remote_identity = identityRemote;
         con.id = id_counter;
+        if (resume) con.data = std::move(conn->second.data); // not read by the game yet
         connections[identityRemote.GetSteamID()] = con;
 
         Common_Message msg;
@@ -217,6 +229,8 @@ int Steam_Networking_Messages::ReceiveMessagesOnChannel( int nLocalChannel, Stea
     int message_counter = 0;
 
     for (auto & conn : connections) {
+        // like steam: messages of an incoming session are held back until the game accepted it (SteamNetworkingMessagesSessionRequest_t)
+        if (!conn.second.accepted) continue;
         auto chan = conn.second.data.find(nLocalChannel);
         if (chan != conn.second.data.end()) {
             while (!chan->second.empty() && message_counter < nMaxMessages) {
@@ -324,15 +338,15 @@ ESteamNetworkingConnectionState Steam_Networking_Messages::GetSessionConnectionI
     PRINT_DEBUG_ENTRY();
     std::lock_guard<std::recursive_mutex> lock(global_mutex);
     auto conn = connections.find(identityRemote.GetSteamID());
-    if (conn == connections.end()) {
+    if (conn == connections.end() || (conn->second.dead && conn->second.accepted)) { // see find_or_create_message_connection()
         return k_ESteamNetworkingConnectionState_None;
     }
 
     ESteamNetworkingConnectionState state = k_ESteamNetworkingConnectionState_Connected;
-    if (conn->second.remote_id == 0 || !conn->second.accepted) {
-        state = k_ESteamNetworkingConnectionState_Connecting;
-    } else if (conn->second.dead) {
+    if (conn->second.dead) {
         state = k_ESteamNetworkingConnectionState_ClosedByPeer;
+    } else if (conn->second.remote_id == 0 || !conn->second.accepted) {
+        state = k_ESteamNetworkingConnectionState_Connecting;
     }
 
     if (pConnectionInfo) {
@@ -396,20 +410,24 @@ void Steam_Networking_Messages::Callback(Common_Message *msg)
         if (msg->networking_messages().type() == Networking_Messages::CONNECTION_NEW) {
             SteamNetworkingIdentity identity;
             identity.SetSteamID64(msg->source_id());
-            auto conn = find_or_create_message_connection(identity, true, false);
+            // a closed session is replaced by a new one the game has to accept again
+            auto conn = find_or_create_message_connection(identity, true, true);
             conn->second.remote_id = msg->networking_messages().id_from();
-            conn->second.dead = false;
         }
 
         if (msg->networking_messages().type() == Networking_Messages::CONNECTION_ACCEPT) {
             auto conn = connections.find((uint64)msg->source_id());
-            if (conn != connections.end()) {
+            if (conn != connections.end() && !conn->second.dead) {
                 conn->second.remote_id = msg->networking_messages().id_from();
             }
         }
 
         if (msg->networking_messages().type() == Networking_Messages::CONNECTION_END) {
-            end_connection((uint64)msg->source_id());
+            // a late END of an older session must not close the current one
+            auto conn = connections.find((uint64)msg->source_id());
+            if (conn != connections.end() && conn->second.remote_id == msg->networking_messages().id_from()) {
+                end_connection((uint64)msg->source_id());
+            }
         }
 
         if (msg->networking_messages().type() == Networking_Messages::DATA) {
@@ -420,8 +438,13 @@ void Steam_Networking_Messages::Callback(Common_Message *msg)
             // RunCallbacks() drops it for not matching yet unknown remote_id.
             SteamNetworkingIdentity identity;
             identity.SetSteamID64(msg->source_id());
-            auto conn = find_or_create_message_connection(identity, true, false);
-            conn->second.remote_id = msg->networking_messages().id_from();
+            // Late DATA of an older session has an older id: it neither restarts a
+            // closed session nor takes over the current one, RunCallbacks() drops it.
+            const unsigned id_from = msg->networking_messages().id_from();
+            auto existing = connections.find(identity.GetSteamID());
+            const bool newer = existing == connections.end() || is_newer_id(id_from, existing->second.remote_id);
+            auto conn = find_or_create_message_connection(identity, true, newer);
+            if (newer) conn->second.remote_id = id_from;
 
             incoming_data.push_back(Common_Message(*msg));
         }
