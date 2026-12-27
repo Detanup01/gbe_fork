@@ -54,10 +54,11 @@ def write_ini_file(base_path: str, out_ini: dict):
 
 def convert_to_ini(global_settings: str, out_dict_ini: dict):
     # oh no, they're too many!
-    for file in glob.glob('*.*', root_dir=global_settings):
-        file = file.lower()
+    json_written = False
+    for file_name in glob.glob('*.*', root_dir=global_settings):
+        file = file_name.lower() # compare lowercase, but open with the real name (case-sensitive filesystems)
         if file == 'force_account_name.txt' or file == 'account_name.txt':
-            with open(os.path.join(global_settings, file), "r", encoding='utf-8') as fr:
+            with open(os.path.join(global_settings, file_name), "r", encoding='utf-8') as fr:
                 merge_dict(out_dict_ini, {
                     'configs.user.ini': {
                         'user::general': {
@@ -66,7 +67,7 @@ def convert_to_ini(global_settings: str, out_dict_ini: dict):
                     }
                 })
         elif file == 'force_branch_name.txt':
-            with open(os.path.join(global_settings, file), "r", encoding='utf-8') as fr:
+            with open(os.path.join(global_settings, file_name), "r", encoding='utf-8') as fr:
                 merge_dict(out_dict_ini, {
                     'configs.app.ini': {
                         'app::general': {
@@ -75,7 +76,7 @@ def convert_to_ini(global_settings: str, out_dict_ini: dict):
                     }
                 })
         elif file == 'force_language.txt' or file == 'language.txt':
-            with open(os.path.join(global_settings, file), "r", encoding='utf-8') as fr:
+            with open(os.path.join(global_settings, file_name), "r", encoding='utf-8') as fr:
                 merge_dict(out_dict_ini, {
                     'configs.user.ini': {
                         'user::general': {
@@ -84,7 +85,7 @@ def convert_to_ini(global_settings: str, out_dict_ini: dict):
                     }
                 })
         elif file == 'force_listen_port.txt' or file == 'listen_port.txt':
-            with open(os.path.join(global_settings, file), "r", encoding='utf-8') as fr:
+            with open(os.path.join(global_settings, file_name), "r", encoding='utf-8') as fr:
                 merge_dict(out_dict_ini, {
                     'configs.main.ini': {
                         'main::connectivity': {
@@ -93,7 +94,7 @@ def convert_to_ini(global_settings: str, out_dict_ini: dict):
                     }
                 })
         elif file == 'force_steamid.txt' or file == 'user_steam_id.txt':
-            with open(os.path.join(global_settings, file), "r", encoding='utf-8') as fr:
+            with open(os.path.join(global_settings, file_name), "r", encoding='utf-8') as fr:
                 merge_dict(out_dict_ini, {
                     'configs.user.ini': {
                         'user::general': {
@@ -102,7 +103,7 @@ def convert_to_ini(global_settings: str, out_dict_ini: dict):
                     }
                 })
         elif file == 'ip_country.txt':
-            with open(os.path.join(global_settings, file), "r", encoding='utf-8') as fr:
+            with open(os.path.join(global_settings, file_name), "r", encoding='utf-8') as fr:
                 merge_dict(out_dict_ini, {
                     'configs.user.ini': {
                         'user::general': {
@@ -111,7 +112,7 @@ def convert_to_ini(global_settings: str, out_dict_ini: dict):
                     }
                 })
         elif file == 'overlay_appearance.txt':
-            with open(os.path.join(global_settings, file), "r", encoding='utf-8') as fr:
+            with open(os.path.join(global_settings, file_name), "r", encoding='utf-8') as fr:
                 ov_lines = [lll.strip() for lll in fr.readlines() if lll.strip() and lll.strip()[0] != ';' and lll.strip()[0] != '#']
                 for ovl in ov_lines:
                     [ov_name, ov_val] = ovl.split(' ', 1)
@@ -123,7 +124,7 @@ def convert_to_ini(global_settings: str, out_dict_ini: dict):
                         }
                     })
         elif file == 'build_id.txt':
-            with open(os.path.join(global_settings, file), "r", encoding='utf-8') as fr:
+            with open(os.path.join(global_settings, file_name), "r", encoding='utf-8') as fr:
                 create_new_steam_settings_folder()
                 with open(os.path.join(NEW_STEAM_SETTINGS_FOLDER, 'branches.json'), 'wt', encoding='utf-8') as fout:
                     json.dump([{
@@ -133,8 +134,9 @@ def convert_to_ini(global_settings: str, out_dict_ini: dict):
                         "build_id": int(fr.readline().strip()),
                         "time_updated": int(time.time())
                     }], fout, indent=2)
+                json_written = True
         elif file == 'stats.txt':
-            with open(os.path.join(global_settings, file), "r", encoding='utf-8') as fr:
+            with open(os.path.join(global_settings, file_name), "r", encoding='utf-8') as fr:
                 stats_lines = [line.strip() for line in fr if line.strip() and '=' in line]
                 stats_json = []
                 for stat in stats_lines:
@@ -153,6 +155,7 @@ def convert_to_ini(global_settings: str, out_dict_ini: dict):
                     create_new_steam_settings_folder()
                     with open(os.path.join(NEW_STEAM_SETTINGS_FOLDER, 'stats.json'), 'wt', encoding='utf-8') as fout:
                         json.dump(stats_json, fout, indent=2)
+                    json_written = True
         elif file == 'disable_account_avatar.txt':
             merge_dict(out_dict_ini, {
                 'configs.main.ini': {
@@ -186,7 +189,7 @@ def convert_to_ini(global_settings: str, out_dict_ini: dict):
                 }
             })
         elif file == 'overlay_hook_delay_sec.txt':
-            with open(os.path.join(global_settings, file), "r", encoding='utf-8') as fr:
+            with open(os.path.join(global_settings, file_name), "r", encoding='utf-8') as fr:
                 merge_dict(out_dict_ini, {
                     'configs.overlay.ini': {
                         'overlay::general': {
@@ -195,7 +198,7 @@ def convert_to_ini(global_settings: str, out_dict_ini: dict):
                     }
                 })
         elif file == 'overlay_renderer_detector_timeout_sec.txt':
-            with open(os.path.join(global_settings, file), "r", encoding='utf-8') as fr:
+            with open(os.path.join(global_settings, file_name), "r", encoding='utf-8') as fr:
                 merge_dict(out_dict_ini, {
                     'configs.overlay.ini': {
                         'overlay::general': {
@@ -215,7 +218,7 @@ def convert_to_ini(global_settings: str, out_dict_ini: dict):
                 }
             })
         elif file == 'app_paths.txt':
-            with open(os.path.join(global_settings, file), "r", encoding='utf-8') as fr:
+            with open(os.path.join(global_settings, file_name), "r", encoding='utf-8') as fr:
                 app_lines = [lll.strip('\n').strip('\r') for lll in fr.readlines() if lll.strip() and lll.strip()[0] != '#']
                 for app_lll in app_lines:
                     [apppid, appppath] = app_lll.split('=', 1)
@@ -227,7 +230,7 @@ def convert_to_ini(global_settings: str, out_dict_ini: dict):
                         }
                     })
         elif file == 'dlc.txt':
-            with open(os.path.join(global_settings, file), "r", encoding='utf-8') as fr:
+            with open(os.path.join(global_settings, file_name), "r", encoding='utf-8') as fr:
                 dlc_lines = [lll.strip('\n').strip('\r') for lll in fr.readlines() if lll.strip() and lll.strip()[0] != '#']
                 merge_dict(out_dict_ini, {
                     'configs.app.ini': {
@@ -254,7 +257,7 @@ def convert_to_ini(global_settings: str, out_dict_ini: dict):
                 }
             })
         elif file == 'crash_printer_location.txt':
-            with open(os.path.join(global_settings, file), "r", encoding='utf-8') as fr:
+            with open(os.path.join(global_settings, file_name), "r", encoding='utf-8') as fr:
                 merge_dict(out_dict_ini, {
                     'configs.main.ini': {
                         'main::general': {
@@ -415,6 +418,8 @@ def convert_to_ini(global_settings: str, out_dict_ini: dict):
                 }
             })
 
+    return json_written
+
 
 def write_txt_file(filename: str, dict_ini: dict, section: str, key: str):
     val = dict_ini.get(section, {}).get(key, None)
@@ -444,8 +449,8 @@ def write_txt_file_bool(filename: str, dict_ini: dict, section: str, key: str, w
     
     return True
 
-def write_txt_file_multi(filename: str, dict_ini: dict, section: str):
-    val = dict_ini.get(section, {})
+def write_txt_file_multi(filename: str, dict_ini: dict, section: str, skip_keys: tuple = ()):
+    val = {k: v for k, v in dict_ini.get(section, {}).items() if k not in skip_keys}
     if len(val) <= 0:
         return False
     
@@ -544,7 +549,9 @@ def convert_to_txt(global_settings: str):
     done += write_txt_file_bool('disable_overlay_warning_local_save.txt', dict_ini, 'overlay::general', 'disable_warning_local_save', True)
     done += write_txt_file_bool('disable_sharing_stats_with_gameserver.txt', dict_ini, 'main::connectivity', 'disable_sharing_stats_with_gameserver', True)
     done += write_txt_file_bool('disable_source_query.txt', dict_ini, 'main::connectivity', 'disable_source_query', True)
-    done += write_txt_file_multi('dlc.txt', dict_ini, 'app::dlcs')
+    # old format: no dlc.txt = all DLCs unlocked, so only write the list when unlock_all is off
+    if str(dict_ini.get('app::dlcs', {}).get('unlock_all', '1')).strip().lower()[:1] in ('0', 'f', 'n'):
+        done += write_txt_file_multi('dlc.txt', dict_ini, 'app::dlcs', ('unlock_all',))
     done += write_txt_file_bool('download_steamhttp_requests.txt', dict_ini, 'main::connectivity', 'download_steamhttp_requests', True)
     done += write_txt_file_bool('disable_overlay.txt', dict_ini, 'overlay::general', 'enable_experimental_overlay', False)
     done += write_txt_file_bool('enable_experimental_overlay.txt', dict_ini, 'overlay::general', 'enable_experimental_overlay', True)
@@ -620,11 +627,12 @@ def main():
 
     if CONVERT_TO_INI:
         out_dict_ini = {}
-        convert_to_ini(global_settings, out_dict_ini)
+        json_written = convert_to_ini(global_settings, out_dict_ini)
 
-        if out_dict_ini:
-            create_new_steam_settings_folder()
-            write_ini_file(NEW_STEAM_SETTINGS_FOLDER, out_dict_ini)
+        if out_dict_ini or json_written:
+            if out_dict_ini:
+                create_new_steam_settings_folder()
+                write_ini_file(NEW_STEAM_SETTINGS_FOLDER, out_dict_ini)
             print(f'new settings written inside: "{os.path.join(os.path.curdir, NEW_STEAM_SETTINGS_FOLDER)}"')
         else:
             print('nothing found!', file=sys.stderr)

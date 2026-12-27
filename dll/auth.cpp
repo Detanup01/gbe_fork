@@ -93,7 +93,7 @@ static std::vector<uint8_t> sign_auth_data(const std::string &private_key_conten
 
     // seed the CTR-DRBG context with random numbers
     result = mbedtls_ctr_drbg_seed(&ctr_drbg_ctx, mbedtls_entropy_func, &entropy_ctx, nullptr, 0);
-    if (mbedtls_ctr_drbg_seed(&ctr_drbg_ctx, mbedtls_entropy_func, &entropy_ctx, nullptr, 0) != 0) {
+    if (result != 0) {
         mbedtls_ctr_drbg_free(&ctr_drbg_ctx);
         mbedtls_entropy_free(&entropy_ctx);
 

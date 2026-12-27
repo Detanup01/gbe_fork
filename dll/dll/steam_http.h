@@ -57,6 +57,8 @@ struct Steam_Http_Request {
 	HTTPCookieContainerHandle cookie_container_handle = INVALID_HTTPCOOKIE_HANDLE;
 
 	std::string response{};
+	// keys are lowercase, header names are case-insensitive
+	std::map<std::string, std::string> response_headers{};
 };
 
 
@@ -73,7 +75,7 @@ public ISteamHTTP
 	std::vector<Steam_Http_Request> requests{};
 
 	Steam_Http_Request *get_request(HTTPRequestHandle hRequest);
-	void online_http_request(Steam_Http_Request *request, SteamAPICall_t call_res_id);
+	void online_http_request(Steam_Http_Request request, SteamAPICall_t call_res_id);
 
 	void create_http_request_web( struct Steam_Http_Request &request, unsigned url_index );
 	void create_http_request_file( struct Steam_Http_Request &request, unsigned file_index  );

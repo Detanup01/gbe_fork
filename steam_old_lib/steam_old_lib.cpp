@@ -319,14 +319,24 @@ STEAM_API SteamCallHandle_t STEAM_CALL SteamDeleteAccount( TSteamError *pError )
 
 STEAM_API int STEAM_CALL SteamEnumerateApp( unsigned int uId, TSteamApp *pApp, TSteamError *pError )
 {
-    static std::list<std::string> custom_names{};
-
     // this implementation is incomplete, real dll does some other stuff
     PRINT_DEBUG_TODO();
     PRINT_DEBUG("%u", uId);
     set_ok_err(pError);
 
-    if (pApp) {
+    if (!pApp || !sold_steam_apps) {
+        if (pError) pError->eSteamError = ESteamError::eSteamErrorNotFound;
+        return SOLD_ERR_FAIL;
+    }
+
+    // strncpy does not terminate when the source is too long
+    const auto copy_str = [](char *dst, const char *src, unsigned int max_chars) {
+        if (!dst || !max_chars) return;
+        std::strncpy(dst, src, max_chars - 1);
+        dst[max_chars - 1] = '\0';
+    };
+
+    {
         pApp->uId = uId;
         pApp->uLatestVersionId = 1;
         pApp->uCurrentVersionId = 1;
@@ -346,14 +356,13 @@ STEAM_API int STEAM_CALL SteamEnumerateApp( unsigned int uId, TSteamApp *pApp, T
     }
 
     if (ptr_info) {
-        std::strncpy(pApp->szName, ptr_info->szAppName, pApp->uMaxNameChars);
+        copy_str(pApp->szName, ptr_info->szAppName, pApp->uMaxNameChars);
     } else {
-        // readl dll returns formatted "Steam App %u"
-        auto &name = custom_names.emplace_back("Steam App " + std::to_string(uId));
-        std::strncpy(pApp->szName, name.c_str(), pApp->uMaxNameChars);
+        // real dll returns formatted "Steam App %u"
+        copy_str(pApp->szName, ("Steam App " + std::to_string(uId)).c_str(), pApp->uMaxNameChars);
     }
-    std::strncpy(pApp->szLatestVersionLabel, "1", pApp->uMaxLatestVersionLabelChars);
-    std::strncpy(pApp->szCurrentVersionLabel, "1", pApp->uMaxCurrentVersionLabelChars);
+    copy_str(pApp->szLatestVersionLabel, "1", pApp->uMaxLatestVersionLabelChars);
+    copy_str(pApp->szCurrentVersionLabel, "1", pApp->uMaxCurrentVersionLabelChars);
 
     sold_steam_apps->GetAppInstallDir(uId, pApp->szInstallDirName, pApp->uMaxInstallDirNameChars);
 
@@ -1012,10 +1021,9 @@ STEAM_API int STEAM_CALL SteamIsFileImmediatelyAvailable( const char *cszName, T
     PRINT_DEBUG("'%s'", cszName);
     set_ok_err(pError);
 
-    TSteamElemInfo elem_info{};
-    int err_code = SteamStat(cszName, &elem_info, pError);
-    PRINT_DEBUG("ret=%i", err_code);
-    return err_code != -1 ? SOLD_ERR_OK : SOLD_ERR_FAIL;
+    // all game files are local, so they are always available
+    // (SteamStat() is a stub that always fails, the old "!= -1" check against it was always true anyway)
+    return SOLD_ERR_OK;
 }
 
 STEAM_API int STEAM_CALL SteamIsFileNeededByApp( unsigned int uAppId, const char* pchFileName, SteamUnsigned64_t u64FileSize, unsigned int* puCacheId, TSteamError* pError )

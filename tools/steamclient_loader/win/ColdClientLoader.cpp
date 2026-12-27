@@ -70,7 +70,7 @@ static std::vector<uint8_t> get_pe_header(const std::string &filepath)
 {
     try {
         std::ifstream file(std::filesystem::u8path(filepath), std::ios::in | std::ios::binary);
-        if (!file.is_open()) throw;
+        if (!file.is_open()) throw std::runtime_error("cannot open file");
 
         file.seekg(0, std::ios::beg);
 
@@ -722,11 +722,16 @@ int APIENTRY wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance
             : std::wstring();
         //MessageBoxW(NULL, (my_cmd + L" ||| " + std::to_wstring(my_cmd.size())).c_str(), L"DEBUG ME", MB_OK);
         logger.write(L"persistent mode 2 detecting steam launch cmd from: '" + my_cmd + L"'");
+        // the id is the run of digits right after the prefix, e.g. -- "steam://run/1234" -> 1234
+        const auto digits_after = [&my_cmd](size_t start) {
+            size_t end = my_cmd.find_first_not_of(L"0123456789", start);
+            return common_helpers::to_str( my_cmd.substr(start, end == std::wstring::npos ? std::wstring::npos : end - start) );
+        };
         if (my_cmd.find(STEAM_LAUNCH_CMD_1) == 0) {
-            AppId = common_helpers::to_str( my_cmd.substr(sizeof(STEAM_LAUNCH_CMD_1) / sizeof(STEAM_LAUNCH_CMD_1[0]), my_cmd.find_first_of(L" \t")) );
+            AppId = digits_after(std::size(STEAM_LAUNCH_CMD_1) - 1); // -1: the terminator
             logger.write("persistent mode 2 got steam launch cmd #1");
         } else if (my_cmd.find(STEAM_LAUNCH_CMD_2) == 0) {
-            AppId = common_helpers::to_str( my_cmd.substr(sizeof(STEAM_LAUNCH_CMD_2) / sizeof(STEAM_LAUNCH_CMD_2[0]), my_cmd.find_first_of(L" \t")) );
+            AppId = digits_after(std::size(STEAM_LAUNCH_CMD_2) - 1);
             logger.write("persistent mode 2 got steam launch cmd #2");
         } else {
             logger.write("persistent mode 2 didn't detect a valid steam launch cmd");

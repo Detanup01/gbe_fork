@@ -1531,7 +1531,7 @@ void Steam_Game_Coordinator::RunCallbacks()
     for (auto it = pending_items_requests.begin(); it != pending_items_requests.end();) {
         if (check_timedout(it->created, 7.0)) {
             if (!it->is_gc) {
-                server_items()->callback_items_received(it->steam_id, items.size(), it->steam_api_call, false);
+                server_items()->callback_items_received(it->steam_id, 0, it->steam_api_call, false); // the count is ignored on failure, items.size() was the local inventory
             }
 
             PRINT_DEBUG("player inventory request timeout %llu", it->steam_id);

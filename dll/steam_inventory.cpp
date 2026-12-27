@@ -154,13 +154,19 @@ bool Steam_Inventory::GetResultItems( SteamInventoryResult_t resultHandle,
     if (pOutItemsArray != nullptr)
     {
         SteamItemDetails_t *items_array_base = pOutItemsArray;
-        uint32 max_items = *punOutItemsArraySize;
+        uint32 max_items = punOutItemsArraySize ? *punOutItemsArraySize : 0;
 
         if (request->full_query) {
             // We end if we reached the end of items or the end of buffer
             for( auto i = user_items.begin(); i != user_items.end() && max_items; ++i, --max_items )
             {
-                pOutItemsArray->m_itemId = std::stoi(i.key());
+                try {
+                    pOutItemsArray->m_itemId = std::stoull(i.key());
+                } catch (...) {
+                    PRINT_DEBUG("invalid item id '%s'", i.key().c_str());
+                    ++max_items; // this slot was not used
+                    continue;
+                }
                 try {
                     pOutItemsArray->m_iDefinition = i->value("definition", static_cast<int32>(pOutItemsArray->m_itemId));
                     pOutItemsArray->m_unQuantity = i->value("quantity", static_cast<uint16>(1));
@@ -191,7 +197,7 @@ bool Steam_Inventory::GetResultItems( SteamInventoryResult_t resultHandle,
             }
         }
 
-        *punOutItemsArraySize = static_cast<uint32>(pOutItemsArray - items_array_base);
+        if (punOutItemsArraySize) *punOutItemsArraySize = static_cast<uint32>(pOutItemsArray - items_array_base);
     }
     else if (punOutItemsArraySize != nullptr)
     {
@@ -473,15 +479,19 @@ bool Steam_Inventory::ConsumeItem( SteamInventoryResult_t *pResultHandle, SteamI
     if (it != user_items.end()) {
         try
         {
-            uint32 current = it->get<int>();
+            // items are either "id": quantity or "id": { "definition": x, "quantity": y }
+            uint32 current = it->is_object() ? it->value("quantity", 1u) : it->get<uint32>();
             PRINT_DEBUG("previous %u", current);
             if (current < unQuantity) unQuantity = current;
             uint32 result = current - unQuantity;
             if (result == 0) {
                 user_items.erase(it);
+            } else if (it->is_object()) {
+                (*it)["quantity"] = result;
             } else {
                 *it = result;
             }
+            local_storage->write_json_file("", items_user_file, user_items);
         }
         catch (...) {}
 

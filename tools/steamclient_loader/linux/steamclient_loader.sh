@@ -19,6 +19,19 @@ STEAM_CLIENT64_SO=x64/steamclient.so
 script_dir="$( cd -- "$( dirname -- "$0" )" &> /dev/null && pwd || pwd )"
 steam_base_dir="$( echo ~/.steam )"
 
+# expands a leading "~" and "$HOME" in config file values
+# (no eval: a config file must not be able to run commands)
+function expand_path () {
+  local p="$1"
+  case "$p" in
+    "~") p="$HOME" ;;
+    "~/"*) p="$HOME/${p:2}" ;;
+  esac
+  p="${p//\$\{HOME\}/$HOME}"
+  p="${p//\$HOME/$HOME}"
+  printf '%s' "$p"
+}
+
 function help_page () {
   echo;
   echo "Command line arguments:"
@@ -41,6 +54,7 @@ function help_page () {
   echo "  "$LDR_FILE_STEAM_RUNTIME": specify the path of the Steam runtime script in this file"
   echo "  "$LDR_FILE_EXE_COMMAND_LINE": specify aditional arguments that will be passed to the executable in this file,"
   echo "      this file has the exception that the arguments must be specified on separate lines"
+  echo "  in all these files a leading '~' and '\$HOME' are expanded, nothing else"
   echo;
   echo "Command line arguments will override the values in the configuration files,"
   echo "with an exception for the arguments passed to the executable, both specified"
@@ -66,27 +80,26 @@ fi
 # fi
 
 # try to load from config files first
-# unfortunately we need eval to expand stuff like ~/my_path
 if [[ -f "$script_dir/$LDR_FILE_EXE" ]]; then
   read -r -s EXE < "$script_dir/$LDR_FILE_EXE"
-  [[ ! -z "$EXE" ]] && EXE="$(eval echo "$EXE")"
+  [[ ! -z "$EXE" ]] && EXE="$(expand_path "$EXE")"
 fi
 if [[ -f "$script_dir/$LDR_FILE_APP_ID" ]]; then
   read -r -s APP_ID < "$script_dir/$LDR_FILE_APP_ID"
 fi
 if [[ -f "$script_dir/$LDR_FILE_EXE_RUN_DIR" ]]; then
   read -r -s EXE_RUN_DIR < "$script_dir/$LDR_FILE_EXE_RUN_DIR"
-  [[ ! -z "$EXE_RUN_DIR" ]] && EXE_RUN_DIR="$(eval echo "$EXE_RUN_DIR")"
+  [[ ! -z "$EXE_RUN_DIR" ]] && EXE_RUN_DIR="$(expand_path "$EXE_RUN_DIR")"
 fi
 if [[ -f "$script_dir/$LDR_FILE_STEAM_RUNTIME" ]]; then
   read -r -s STEAM_RUNTIME < "$script_dir/$LDR_FILE_STEAM_RUNTIME"
-  [[ ! -z "$STEAM_RUNTIME" ]] && STEAM_RUNTIME="$(eval echo "$STEAM_RUNTIME")"
+  [[ ! -z "$STEAM_RUNTIME" ]] && STEAM_RUNTIME="$(expand_path "$STEAM_RUNTIME")"
 fi
 if [[ -f "$script_dir/$LDR_FILE_EXE_COMMAND_LINE" ]]; then
   EXTRA_EXE_COMMAND_LINE=()
   readarray -t EXTRA_EXE_COMMAND_LINE < "$script_dir/$LDR_FILE_EXE_COMMAND_LINE"
   for arg in "${EXTRA_EXE_COMMAND_LINE[@]}"; do
-    arg="$(eval echo "$arg")"
+    arg="$(expand_path "$arg")"
     EXE_COMMAND_LINE+=("$arg")
   done
 fi
@@ -188,6 +201,18 @@ if [ -f "$steam_base_dir/sdk64/steamclient.so.orig" ]; then
   mv -f "$steam_base_dir/sdk64/steamclient.so.orig" "$steam_base_dir/sdk64/steamclient.so"
 fi
 
+# put back the original files, or remove ours when there was none before
+function restore_steam_files () {
+  local f
+  for f in "$steam_base_dir/steam.pid" "$steam_base_dir/sdk32/steamclient.so" "$steam_base_dir/sdk64/steamclient.so"; do
+    if [ -f "$f.orig" ]; then
+      mv -f "$f.orig" "$f"
+    else
+      rm -f "$f"
+    fi
+  done
+}
+
 # make a backup of original files
 if [ -f "$steam_base_dir/steam.pid" ]; then
   mv -f "$steam_base_dir/steam.pid" "$steam_base_dir/steam.pid.orig"
@@ -198,6 +223,9 @@ fi
 if [ -f "$steam_base_dir/sdk64/steamclient.so" ]; then
   mv -f "$steam_base_dir/sdk64/steamclient.so" "$steam_base_dir/sdk64/steamclient.so.orig"
 fi
+
+# also restore when the script is interrupted or the game crashes it
+trap restore_steam_files EXIT
 
 # copy our files
 cp -f "$script_dir/$STEAM_CLIENT_SO" "$steam_base_dir/sdk32/steamclient.so"
@@ -232,15 +260,5 @@ PROTON_DISABLE_LSTEAMCLIENT='1' \
 "$TARGET_EXE" "${EXE_COMMAND_LINE[@]}"
 
 popd
-
-#restore backup
-if [ -f "$steam_base_dir/steam.pid.orig" ]; then
-  mv -f "$steam_base_dir/steam.pid.orig" "$steam_base_dir/steam.pid"
-fi
-if [ -f "$steam_base_dir/sdk32/steamclient.so.orig" ]; then
-  mv -f "$steam_base_dir/sdk32/steamclient.so.orig" "$steam_base_dir/sdk32/steamclient.so"
-fi
-if [ -f "$steam_base_dir/sdk64/steamclient.so.orig" ]; then
-  mv -f "$steam_base_dir/sdk64/steamclient.so.orig" "$steam_base_dir/sdk64/steamclient.so"
-fi
+# restore_steam_files runs from the EXIT trap
 

@@ -16,10 +16,11 @@
 #include <unordered_map>
 #include <algorithm>
 #include <sys/stat.h>
-#include <cstdlib>  // std::system
-
 #ifdef __WINDOWS__
 #include <shellapi.h>
+#else
+#include <unistd.h>
+#include <sys/wait.h>
 #endif
 
 #include "InGameOverlay/RendererDetector.h"
@@ -241,7 +242,8 @@ Steam_Overlay::Steam_Overlay(Settings* settings, Local_Storage *local_storage, S
 
     parse_key_combo();
     parse_screenshot_key_combo();
-    strncpy(username_text, settings->get_local_name(), sizeof(username_text));
+    strncpy(username_text, settings->get_local_name(), sizeof(username_text) - 1);
+    username_text[sizeof(username_text) - 1] = '\0';
 
     // we need these copies to show the warning only once, then disable the flag
     // avoid manipulating settings->xxx
@@ -719,6 +721,16 @@ void Steam_Overlay::notify_sound_auto_accept_friend_invite()
 #endif
 }
 
+// keeps the chat window from growing without limit, drops the oldest lines
+static void trim_chat_history(std::string &history)
+{
+    constexpr size_t max_history_size = 64 * 1024;
+    if (history.size() <= max_history_size) return;
+
+    size_t cut = history.find('\n', history.size() - max_history_size);
+    history.erase(0, cut == std::string::npos ? history.size() - max_history_size : cut + 1);
+}
+
 int find_free_id(std::vector<int> &ids, int base)
 {
     std::sort(ids.begin(), ids.end());
@@ -757,8 +769,8 @@ int find_free_notification_id(std::vector<Notification> const& notifications)
         ids.emplace_back(i.id);
     });
 
-
-    return find_free_id(ids, base_friend_window_id);
+    // +1: find_free_id() returns 0 when no id is left
+    return find_free_id(ids, base_notif_window_id + 1);
 }
 
 bool Steam_Overlay::submit_notification(
@@ -1347,7 +1359,7 @@ void Steam_Overlay::build_notifications(float width, float height)
 
                 case notification_type::invite: {
                     ImGui::TextWrapped("%s", it->message.c_str());
-                    if (ImGui::Button(translationJoin[current_language])) {
+                    if (it->frd && ImGui::Button(translationJoin[current_language])) {
                         it->frd->second.window_state |= window_state_join;
                         friend_actions_temp.push(it->frd->first);
                         // when we click "accept game invite" from someone else, we want to remove this notification immediately since it's no longer relevant
@@ -2373,7 +2385,7 @@ void Steam_Overlay::render_main_window()
                 ImGui::Spacing();
 
                 ImGui::PushItemWidth(ImGui::CalcTextSize(url.c_str()).x + 20);
-                ImGui::InputText("##url_copy", (char *)url.data(), url.size(), ImGuiInputTextFlags_ReadOnly);
+                ImGui::InputText("##url_copy", (char *)url.data(), url.size() + 1, ImGuiInputTextFlags_ReadOnly);
                 ImGui::PopItemWidth();
 
                 ImGui::Spacing();
@@ -2718,8 +2730,13 @@ void Steam_Overlay::FriendDisconnect(Friend _friend)
     //if (!Ready()) return;
 
     auto it = friends.find(_friend);
-    if (it != friends.end())
+    if (it != friends.end()) {
+        // invite notifications point at this entry, drop the pointer before it dangles
+        for (auto &notif : notifications) {
+            if (notif.frd == &*it) notif.frd = nullptr;
+        }
         friends.erase(it);
+    }
 }
 
 // show a notification when the user unlocks an achievement
@@ -2852,6 +2869,7 @@ void Steam_Overlay::steam_run_callback_friends_actions()
                     network->sendTo(&msg, true);
 
                     friend_info->second.chat_history.append(get_steam_client()->settings_client->get_local_name()).append(": ").append(input).append("\n", 1);
+                    trim_chat_history(friend_info->second.chat_history);
                 }
                 *input = 0; // Reset the input field
 
@@ -2987,6 +3005,7 @@ void Steam_Overlay::networking_msg_received(Common_Message *msg)
             Steam_Messages const& steam_message = msg->steam_messages();
             // Change color to cyan for friend
             friend_info->second.chat_history.append(friend_info->first.name() + ": " + steam_message.message()).append("\n", 1);
+            trim_chat_history(friend_info->second.chat_history);
             if (!(friend_info->second.window_state & window_state_show)) {
                 friend_info->second.window_state |= window_state_need_attention;
             }
@@ -3177,12 +3196,23 @@ void Steam_Overlay::render_gallery_window()
 #ifdef __WINDOWS__
                 auto wpath = common_helpers::to_wstr(path);
                 ShellExecuteW(NULL, L"open", wpath.c_str(), NULL, NULL, SW_SHOWNORMAL);
-#elif defined(__linux__)
-                std::string cmd = "xdg-open \"" + path + "\"";
-                std::system(cmd.c_str());
-#elif defined(__APPLE__)
-                std::string cmd = "open \"" + path + "\"";
-                std::system(cmd.c_str());
+#else
+                // no shell: the path is passed as one argument, quotes or $() in it can't run anything
+#if defined(__APPLE__)
+                const char *opener = "open";
+#else
+                const char *opener = "xdg-open";
+#endif
+                pid_t pid = fork();
+                if (pid == 0) {
+                    // double fork so the opener is not left as a zombie of the game
+                    if (fork() == 0) {
+                        execlp(opener, opener, path.c_str(), (char *)nullptr);
+                    }
+                    _exit(0);
+                } else if (pid > 0) {
+                    waitpid(pid, nullptr, 0);
+                }
 #endif
             }
         }

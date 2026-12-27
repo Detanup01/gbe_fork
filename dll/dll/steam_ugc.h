@@ -85,6 +85,8 @@ private:
     std::vector<struct UGC_query> ugc_queries{};
     std::set<PublishedFileId_t> favorites{};
     std::set<PublishedFileId_t> subscribed_disabled{};
+    // this user's own votes, true = up
+    std::map<PublishedFileId_t, bool> user_votes{};
 
     UGCQueryHandle_t new_ugc_query(
         EQueryType query_type,

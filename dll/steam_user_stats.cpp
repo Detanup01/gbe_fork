@@ -359,7 +359,7 @@ bool Steam_User_Stats::SetAchievement( CGameID nGameID, const char *pchName )
 {
     PRINT_DEBUG("old %llu '%s'", nGameID.ToUint64(), pchName);
     std::lock_guard<std::recursive_mutex> lock(global_mutex);
-    if (settings->get_local_game_id() != nGameID && settings->achievement_bypass) {
+    if (settings->get_local_game_id() != nGameID && !settings->achievement_bypass) {
         return false;
     }
     

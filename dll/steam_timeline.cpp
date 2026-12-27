@@ -321,7 +321,10 @@ void Steam_Timeline::RemoveTimelineEvent( TimelineEventHandle_t ulEvent )
 
     if (!ulEvent || ulEvent > timeline_events.size()) return;
 
-    timeline_events.erase(timeline_events.begin() + static_cast<size_t>(ulEvent - 1));
+    // handles are (index + 1), erasing would shift every later handle, so only retire the event
+    auto& my_event = timeline_events[static_cast<size_t>(ulEvent - 1)];
+    my_event.ended = true;
+    my_event.recordings.clear();
 
     PRINT_DEBUG("  removed event // TODO remove from the UI");
 }
