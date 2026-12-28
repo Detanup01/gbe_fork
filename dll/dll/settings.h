@@ -146,6 +146,7 @@ struct Overlay_Appearance {
     float notification_b = 0.21f;
     float notification_a = 1.0f;
 
+    float notification_width_percent = 0.25f; // percentage from total width
     float notification_rounding = 10.0f; // corners roundness for all notifications
     float notification_margin_x = 5.0f; // horizontal margin
     float notification_margin_y = 5.0f; // vertical margin
