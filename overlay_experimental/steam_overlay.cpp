@@ -1042,7 +1042,7 @@ void Steam_Overlay::set_next_notification_pos(std::pair<float, float> scrn_size,
     auto &global_style = ImGui::GetStyle();
     const float padding_all_sides = 2 * (global_style.WindowPadding.y + global_style.WindowPadding.x);
 
-    const float noti_width = scrn_width * Notification::width_percent;
+    const float noti_width = scrn_width * settings->overlay_appearance.notification_width_percent;
     const float msg_height = ImGui::CalcTextSize(
         noti.message.c_str(),
         noti.message.c_str() + noti.message.size(),

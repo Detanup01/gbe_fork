@@ -359,6 +359,14 @@ static void load_overlay_appearance(class Settings *settings_client, class Setti
                 float nnotification_a = std::stof(value, NULL);
                 settings_client->overlay_appearance.notification_a = nnotification_a;
                 settings_server->overlay_appearance.notification_a = nnotification_a;
+            } else if (name.compare("Notification_Width_Percent") == 0) {
+                float width_percent = std::stof(value, NULL);
+
+                // Clamp to prevent unusably narrow or oversized popups.
+                width_percent = std::clamp(width_percent, 0.10f, 1.0f);
+
+                settings_client->overlay_appearance.notification_width_percent = width_percent;
+                settings_server->overlay_appearance.notification_width_percent = width_percent;
             } else if (name.compare("Notification_Rounding") == 0) {
                 float nnotification_rounding = std::stof(value, NULL);
                 settings_client->overlay_appearance.notification_rounding = nnotification_rounding;
