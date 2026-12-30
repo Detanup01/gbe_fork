@@ -1215,6 +1215,10 @@ bool Networking::sendTo(Common_Message *msg, bool reliable, Connection *conn)
 
     if (!conn) {
         conn = find_connection(dest_id, this->appid);
+        if (!conn) {
+            // allow replying to the lobby_connect tool, which announces with LOBBY_CONNECT_APPID
+            conn = find_connection(dest_id, LOBBY_CONNECT_APPID);
+        }
     }
 
     if (!ret && conn) {
